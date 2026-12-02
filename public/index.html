@@ -102,6 +102,7 @@
 <div class="result-grid" id="result-grid"></div>
 <button class="export-btn" id="export-btn">⬇ <span id="export-text">Exporteer CSV</span></button>
 
+<script src="/subscription-ui.js"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
@@ -118,7 +119,7 @@ const T = {
     sec_tech: 'Technische analyse',
     sec_desc: 'Beschrijving',
     l_systeem: 'Systeem', l_onder: 'Onderbouw', l_mat: 'Materiaal',
-    l_conform: 'Conform normen',
+    l_conform: 'Zichtbare positieve punten',
     l_detail: 'Detail', l_norm: 'Normen', l_risk: 'Risico'
   },
   PL: {
@@ -133,7 +134,7 @@ const T = {
     sec_tech: 'Analiza techniczna',
     sec_desc: 'Opis',
     l_systeem: 'System', l_onder: 'Podkonstrukcja', l_mat: 'Materiał',
-    l_conform: 'Zgodność z normami',
+    l_conform: 'Widoczne pozytywne cechy',
     l_detail: 'Detal', l_norm: 'Normy', l_risk: 'Ryzyko'
   },
   EN: {
@@ -148,7 +149,7 @@ const T = {
     sec_tech: 'Technical analysis',
     sec_desc: 'Description',
     l_systeem: 'System', l_onder: 'Structure', l_mat: 'Material',
-    l_conform: 'Compliant with standards',
+    l_conform: 'Positive visible observations',
     l_detail: 'Detail', l_norm: 'Standards', l_risk: 'Risk'
   }
 };
@@ -157,9 +158,12 @@ let activeLang = 'NL';
 let lastResult = null;
 let base64Data = null;
 let mediaTypeStored = 'image/jpeg';
+let analysisRequestId = null;
 
 function setLang(lang) {
   activeLang = lang;
+  document.documentElement.lang = ({NL:'nl',PL:'pl',EN:'en'})[lang];
+  window.PdaSubscription?.setLang(lang);
   ['NL','PL','EN'].forEach(l => document.getElementById('btn-'+l).classList.toggle('active', l === lang));
   const t = T[lang];
   document.getElementById('subtitle').textContent = t.subtitle;
@@ -191,6 +195,11 @@ fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(
 cameraInput.addEventListener('change', () => { if (cameraInput.files[0]) handleFile(cameraInput.files[0]); });
 
 function handleFile(file) {
+  if (!file.type.startsWith('image/') || file.size > 20 * 1024 * 1024) {
+    errorBox.textContent = window.PdaSubscription.message('INVALID_IMAGE');
+    errorBox.style.display = 'block';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = e => {
     const img = new Image();
@@ -214,6 +223,8 @@ function handleFile(file) {
      const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
       mediaTypeStored = 'image/jpeg';
       base64Data = dataUrl.split(',')[1];
+      analysisRequestId = crypto.randomUUID();
+      document.getElementById('photo-consent').checked = false;
       previewImg.src = dataUrl;
       previewWrap.style.display = 'block';
       analyzeBtn.disabled = false;
@@ -239,15 +250,18 @@ analyzeBtn.addEventListener('click', async () => {
   exportBtn.style.display = 'none';
   analyzeBtn.disabled = true;
   try {
+    window.PdaSubscription.assertCanAnalyze();
     const response = await fetch('/api/analyze', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': analysisRequestId, ...window.PdaSubscription.headers() },
       body: JSON.stringify({ image: base64Data, mediaType: mediaTypeStored })
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Server error');
+    if (!response.ok) throw new Error(window.PdaSubscription.message(data.error));
     lastResult = data;
     renderResult(data);
+    analysisRequestId = crypto.randomUUID();
+    window.PdaSubscription.refresh();
   } catch(err) {
     errorBox.textContent = '❌ ' + err.message;
     errorBox.style.display = 'block';
@@ -284,7 +298,11 @@ function renderResult(d) {
 
   const descRow = document.createElement('div');
   descRow.className = 'result-row';
-  descRow.innerHTML = `<div class="result-value" style="grid-column:1/-1;padding:14px">${d[`Beschrijving_${L}`] || '—'}</div>`;
+  const description = document.createElement('div');
+  description.className = 'result-value';
+  description.style.cssText = 'grid-column:1/-1;padding:14px';
+  description.textContent = d[`Beschrijving_${L}`] || '';
+  descRow.appendChild(description);
   resultGrid.appendChild(descRow);
 
   resultGrid.style.display = 'flex';
@@ -294,20 +312,26 @@ function renderResult(d) {
 function addRow(label, value, cls) {
   const row = document.createElement('div');
   row.className = 'result-row';
-  row.innerHTML = `<div class="result-label">${label}</div><div class="result-value ${cls}">${value}</div>`;
+  const labelNode = document.createElement('div');
+  labelNode.className = 'result-label'; labelNode.textContent = label;
+  const valueNode = document.createElement('div');
+  valueNode.className = 'result-value ' + cls; valueNode.textContent = value;
+  row.append(labelNode, valueNode);
   resultGrid.appendChild(row);
 }
 
 exportBtn.addEventListener('click', () => {
   if (!lastResult) return;
   const keys = Object.keys(lastResult);
-  const vals = keys.map(k => `"${(lastResult[k]||'').replace(/"/g,'""')}"`);
+  const vals = keys.map(k => { let value = String(lastResult[k] ?? ''); if (/^[=+@\t\r-]/.test(value)) value = "'" + value; return '"' + value.replace(/"/g,'""') + '"'; });
   const csv = keys.join(';') + '\n' + vals.join(';');
+  if (window.PdaAndroid) { window.PdaAndroid.exportCsv('\uFEFF' + csv, 'pda_analyse.csv'); return; }
   const blob = new Blob(['\uFEFF'+csv], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `pda_analyse_${Date.now()}.csv`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 </script>
 </body>
