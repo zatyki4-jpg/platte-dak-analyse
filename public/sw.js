@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pda-v2';
+const CACHE_NAME = 'pda-v3';
 const STATIC = ['/manifest.json'];
 
 self.addEventListener('install', e => {
@@ -19,6 +19,11 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  const url = new URL(e.request.url);
+  if (url.origin === self.location.origin && ['/billing.js', '/api/billing/profile'].includes(url.pathname)) {
+    e.respondWith(Promise.resolve(new Response(null, { status: 410, headers: { 'Cache-Control': 'no-store' } })));
+    return;
+  }
   // Network-first strategy: zawsze próbuj pobrać świeżą wersję, fallback na cache tylko offline
   e.respondWith(
     fetch(e.request)
