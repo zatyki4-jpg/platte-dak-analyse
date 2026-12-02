@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'be.markaconstruct.plattedakanalyse'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'be.markaconstruct.plattedakanalyse'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    signingConfigs {
+        release {
+            if (System.getenv('PDA_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('PDA_KEYSTORE_PATH'))
+                storePassword System.getenv('PDA_KEYSTORE_PASSWORD')
+                keyAlias 'pda-upload'
+                keyPassword System.getenv('PDA_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.9.24')
+    implementation 'com.android.billingclient:billing:9.1.0'
+    implementation 'androidx.core:core:1.16.0'
+}

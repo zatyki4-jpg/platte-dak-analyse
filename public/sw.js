@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pda-v3';
+const CACHE_NAME = 'pda-v4';
 const STATIC = ['/manifest.json'];
 
 self.addEventListener('install', e => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', e => {
     fetch(e.request)
       .then(response => {
         // Cache'uj tylko statyczne zasoby, NIGDY /api/*
-        if (response.ok && !e.request.url.includes('/api/')) {
+        if (response.ok && url.origin === self.location.origin && !url.pathname.startsWith('/api/')) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then(c => c.put(e.request, clone));
         }
