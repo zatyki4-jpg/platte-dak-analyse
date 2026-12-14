@@ -5,7 +5,7 @@
     PL: { title:'Abonament miesięczny', plan:'20 € miesięcznie brutto. 10 analiz zdjęć w każdym opłaconym miesiącu.', terms:'Automatyczne odnowienie co miesiąc. Anulowanie w Google Play. Dostęp do końca opłaconego okresu. Niewykorzystane analizy wygasają przy odnowieniu. Bez automatycznych dopłat.', buy:'Wykup abonament w Google Play', restore:'Przywróć zakupy', manage:'Zarządzaj abonamentem', waiting:'Płatności są w przygotowaniu. Zakup nie jest jeszcze dostępny.', remaining:'Pozostałe analizy', consent:'Zdjęcie zostanie przesłane do Anthropic w celu analizy. Ocena ze zdjęcia jest wstępna i nie zastępuje oględzin. Usuń ze zdjęcia rozpoznawalne osoby i dane osobowe.', agree:'Zgadzam się na przesłanie tego zdjęcia do analizy AI.', privacy:'Prywatność', rules:'Warunki korzystania', errors:{ SUBSCRIPTION_REQUIRED:'Wymagany jest aktywny abonament.', SUBSCRIPTION_INACTIVE:'Nie znaleziono aktywnego abonamentu.', MONTHLY_LIMIT_REACHED:'Wykorzystano 10 analiz. Limit odnowi się po następnej płatności.', PURCHASE_VERIFICATION_UNAVAILABLE:'Nie można teraz sprawdzić zakupu. Spróbuj później.', BILLING_UNAVAILABLE:'Płatności Google Play są teraz niedostępne.', PRODUCT_UNAVAILABLE:'Ten abonament nie jest jeszcze dostępny w Google Play.', PENDING:'Płatność oczekuje na potwierdzenie. Limit zostanie przyznany po opłaceniu.', ANALYSIS_IN_PROGRESS:'Ta analiza jest już przetwarzana. Spróbuj ponownie za chwilę z tym samym zdjęciem.', ROOF_PHOTO_REQUIRED:'Wybierz wyraźne zdjęcie dachu płaskiego. Limit nie został pomniejszony.', INVALID_IMAGE:'Nieobsługiwane zdjęcie. Wybierz JPG, PNG lub WEBP.', INVALID_AI_RESULT:'Analiza nie powiodła się. Limit nie został pomniejszony.', CONSENT_REQUIRED:'Najpierw potwierdź zgodę na przesłanie zdjęcia do analizy AI.' } },
     EN: { title:'Monthly subscription', plan:'€20 per month, including tax. 10 photo analyses per paid month.', terms:'Renews automatically each month. Cancel in Google Play. Access continues until the paid period ends. Unused analyses expire at renewal. No automatic extra charges.', buy:'Subscribe with Google Play', restore:'Restore purchases', manage:'Manage subscription', waiting:'Payments are being prepared. Purchases are not available yet.', remaining:'Remaining analyses', consent:'Your photo will be sent to Anthropic for this analysis. Photo assessment is preliminary and does not replace an on-site inspection. Remove identifiable people and personal details.', agree:'I agree to send this photo for AI analysis.', privacy:'Privacy', rules:'Terms of use', errors:{ SUBSCRIPTION_REQUIRED:'An active subscription is required.', SUBSCRIPTION_INACTIVE:'No active subscription was found.', MONTHLY_LIMIT_REACHED:'You have used your 10 analyses. Your allowance renews after your next payment.', PURCHASE_VERIFICATION_UNAVAILABLE:'Your purchase cannot be verified right now. Please try again later.', BILLING_UNAVAILABLE:'Google Play billing is currently unavailable.', PRODUCT_UNAVAILABLE:'This subscription is not available in Google Play yet.', PENDING:'Payment is pending. Your allowance will start after payment is confirmed.', ANALYSIS_IN_PROGRESS:'This analysis is already running. Retry shortly using the same photo.', ROOF_PHOTO_REQUIRED:'Choose a clear flat roof photo. No analysis was deducted.', INVALID_IMAGE:'Unsupported photo. Choose JPG, PNG or WEBP.', INVALID_AI_RESULT:'The analysis failed. No analysis was deducted.', CONSENT_REQUIRED:'Please agree to send this photo for AI analysis first.' } }
   };
-  let lang='NL'; let config; let status; let nativePrice='';
+  let revision=0; let lang='NL'; let config; let status; let nativePrice='';
   const bridge=window.PdaAndroid;
   const section=document.createElement('section');section.className='subscription-card';
   const title=document.createElement('h2');const plan=document.createElement('p');const terms=document.createElement('p');const usage=document.createElement('p');const notice=document.createElement('p');notice.setAttribute('role','status');
@@ -23,22 +23,47 @@
   function render() {
     const t=copy[lang];title.textContent=t.title;plan.textContent=nativePrice?`${nativePrice} / ${lang==='PL'?'miesiąc':lang==='NL'?'maand':'month'} · 10 ${lang==='PL'?'zdjęć':lang==='NL'?'foto’s':'photos'}`:t.plan;terms.textContent=t.terms;
     buy.textContent=t.buy;restore.textContent=t.restore;manage.textContent=t.manage;explanation.textContent=t.consent;consentText.textContent=t.agree;privacy.textContent=t.privacy;rules.textContent=t.rules;
-    const available=Boolean(bridge && config?.configured && config?.required);buy.hidden=!available || Boolean(status?.active);buy.disabled=!nativePrice;restore.hidden=!bridge;manage.hidden=!bridge || !status?.active;
+    const enabled = Boolean(config?.configured && config?.required);
+    const available = Boolean(bridge && enabled);
+    title.hidden = plan.hidden = terms.hidden = !enabled;
+    privacy.href = '/privacy.html#'+lang.toLowerCase();
+    rules.href = '/terms.html#'+lang.toLowerCase();buy.hidden=!available || Boolean(status?.active);buy.disabled=!nativePrice;restore.hidden=!available;manage.hidden=!bridge || !status?.active;
     usage.textContent=status?.active?`${t.remaining}: ${status.remaining} / 10`:'';
-    notice.textContent=config?.configured?'':t.waiting;
+    notice.textContent=enabled ? (bridge ? '' : {PL:'Otwórz aplikację z Google Play, aby skorzystać z abonamentu.',NL:'Open de app via Google Play om je abonnement te gebruiken.',EN:'Open the Google Play app to use your subscription.'}[lang]) : t.waiting;
+    if (!enabled) usage.textContent='';
   }
   async function refresh() {
+    const current = ++revision;
     try {
-      config=await (await fetch('/api/subscription/config',{cache:'no-store'})).json();
-      if(bridge) nativePrice=bridge.getPrice() || nativePrice;
-      if(headers().Authorization) {
-        const response=await fetch('/api/subscription/status',{headers:headers(),cache:'no-store'});const data=await response.json();
-        status=response.ok?data:null;render();if(!response.ok) notice.textContent=message(data.error);
-      } else {status=null;render();}
-    } catch {notice.textContent=message('PURCHASE_VERIFICATION_UNAVAILABLE');}
+      const response = await fetch('/api/subscription/config',{cache:'no-store'});
+      if (!response.ok) throw new Error();
+      const next = await response.json();
+      if (current !== revision) return;
+      if (typeof next.required !== 'boolean' || typeof next.configured !== 'boolean') throw new Error();
+      config = next;
+      if (bridge) nativePrice = bridge.getPrice() || nativePrice;
+      const auth = headers();
+      if (config.required && config.configured && auth.Authorization) {
+        const verify = await fetch('/api/subscription/status',{headers:auth,cache:'no-store'});
+        const data = await verify.json();
+        if (current !== revision) return;
+        status = verify.ok ? data : null;
+        render();
+        if (!verify.ok) notice.textContent=message(data.error);
+      } else {
+        status=null;
+        render();
+      }
+    } catch {
+      if (current !== revision) return;
+      config=undefined;
+      status=null;
+      render();
+      notice.textContent=message('PURCHASE_VERIFICATION_UNAVAILABLE');
+    }
   }
   buy.addEventListener('click',()=>bridge?.buy());restore.addEventListener('click',()=>bridge?.restorePurchases());manage.addEventListener('click',()=>bridge?.manageSubscription());
-  window.addEventListener('pda-billing',event=>{const detail=event.detail || {};if(detail.type==='price' || detail.type==='ready') {nativePrice=detail.value || nativePrice;render();}if(detail.type==='purchase' || detail.type==='ready') refresh();if(detail.type==='pending') notice.textContent=message('PENDING');if(detail.type==='error') notice.textContent=message(detail.value);});
+  window.addEventListener('pda-billing',event=>{const detail=event.detail || {};if(detail.type==='price' || detail.type==='ready') {nativePrice=detail.value || nativePrice;render();}if(detail.type==='purchase' || detail.type==='ready') refresh();if(config?.required && detail.type==='pending') notice.textContent=message('PENDING');if(config?.required && detail.type==='error') notice.textContent=message(detail.value);});
   window.PdaSubscription={headers,message,refresh,setLang(value){if(copy[value]) {lang=value;render();}},assertCanAnalyze(){if(!consent.checked) throw new Error(message('CONSENT_REQUIRED'));if(!config) throw new Error(message('PURCHASE_VERIFICATION_UNAVAILABLE'));if(config.required && !status?.active) throw new Error(message('SUBSCRIPTION_REQUIRED'));if(config.required && status.remaining<=0) throw new Error(message('MONTHLY_LIMIT_REACHED'));}};
   render();refresh();
 })();

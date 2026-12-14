@@ -52,8 +52,15 @@ function validateImage(image, mediaType) {
   return detected;
 }
 function validateResult(value) {
-  if(!value || typeof value!=='object' || Array.isArray(value) || typeof value.Analyzable!=='boolean' || typeof value.Confidence!=='number' || value.Confidence<0 || value.Confidence>1 || !['LOW','ELEVATED','HIGH','UNDETERMINED'].includes(value.Risk_Level) || RESULT_KEYS.some(key=>typeof value[key]!=='string' || value[key].length>12000)) throw new SubscriptionError('INVALID_AI_RESULT',502);
-  if(!value.Analyzable) throw new SubscriptionError('ROOF_PHOTO_REQUIRED',422);
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.Analyzable !== 'boolean') {
+    throw new SubscriptionError('INVALID_AI_RESULT', 502);
+  }
+  if (!value.Analyzable) throw new SubscriptionError('ROOF_PHOTO_REQUIRED', 422);
+  if (!Number.isFinite(value.Confidence) || value.Confidence < 0 || value.Confidence > 1 ||
+      !['LOW','ELEVATED','HIGH','UNDETERMINED'].includes(value.Risk_Level) ||
+      RESULT_KEYS.some(key => typeof value[key] !== 'string' || value[key].length > 12000 || !value[key].trim())) {
+    throw new SubscriptionError('INVALID_AI_RESULT', 502);
+  }
   return Object.fromEntries([...RESULT_KEYS,'Confidence','Risk_Level','Status'].map(key=>[key,key==='Status'?'NEW':value[key]]));
 }
 app.post('/api/analyze', async (req,res,next) => {

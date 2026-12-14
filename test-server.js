@@ -11,6 +11,8 @@ test('reject incomplete and non-roof AI results',()=>{
  const value={Analyzable:true,Confidence:0.7,Risk_Level:'LOW'};
  for(const field of ['Systeem','Onder','Materiaal','Detail','Normen','Conformiteit','Risico','Beschrijving']) for(const lang of ['NL','PL','EN']) value[`${field}_${lang}`]='Observed';
  assert.equal(validateResult(value).Status,'NEW');
+ assert.throws(()=>validateResult({...value,Confidence:NaN}),{code:'INVALID_AI_RESULT'});
+ assert.throws(()=>validateResult({...value,Risico_NL:'  '}),{code:'INVALID_AI_RESULT'});
  value.Analyzable=false;assert.throws(()=>validateResult(value),{code:'ROOF_PHOTO_REQUIRED'});
 });
 test('billing details remain retired and absent from app HTML',async()=>{
@@ -21,4 +23,9 @@ test('billing details remain retired and absent from app HTML',async()=>{
   const config=await (await fetch(root+'/api/subscription/config')).json();assert.equal(config.priceEur,20);assert.equal(config.photoLimit,10);assert.equal(config.configured,false);
   const invalid=await fetch(root+'/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:{}})});assert.equal(invalid.status,400);
  } finally {server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('unusable photos get a clear error even if the provider omits roof fields',()=>{
+ assert.throws(()=>validateResult({Analyzable:false}),{code:'ROOF_PHOTO_REQUIRED',status:422});
+ assert.throws(()=>validateResult({Analyzable:'false'}),{code:'INVALID_AI_RESULT',status:502});
 });

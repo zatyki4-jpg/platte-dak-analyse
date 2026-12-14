@@ -1,7 +1,7 @@
 'use strict';
 const { createHash } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
-const { dirname } = require('node:path');
+const { dirname, isAbsolute } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { GoogleAuth } = require('google-auth-library');
 
@@ -43,13 +43,14 @@ class UsageStore {
     try { const result = fn(); this.db.exec('COMMIT'); return result; }
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
-  used(orderKey) {
+  used(orderKey, now = Date.now()) {
+    this.db.prepare("UPDATE analyses SET status='failed',updated_at=? WHERE order_key=? AND status='pending' AND updated_at<?").run(now,orderKey,now-600000);
     return this.db.prepare("SELECT COUNT(*) AS used FROM analyses WHERE order_key=? AND status IN ('pending','completed')").get(orderKey).used;
   }
   reserve(orderKey, requestId, imageHash, now = Date.now()) {
     return this.transaction(() => {
       this.db.prepare('INSERT INTO periods VALUES(?,?,?) ON CONFLICT(order_key) DO UPDATE SET updated_at=excluded.updated_at').run(orderKey, now, now);
-      this.db.prepare("UPDATE analyses SET status='failed',updated_at=? WHERE status='pending' AND updated_at<?").run(now, now - 600000);
+      const usage = this.used(orderKey, now);
       const existing = this.db.prepare('SELECT * FROM analyses WHERE order_key=? AND request_id=?').get(orderKey, requestId);
       if (existing && existing.image_hash !== imageHash) throw new SubscriptionError('REQUEST_ID_CONFLICT', 409);
       if (existing?.status === 'completed') {
@@ -57,7 +58,7 @@ class UsageStore {
         return { result: JSON.parse(existing.result_json) };
       }
       if (existing?.status === 'pending') throw new SubscriptionError('ANALYSIS_IN_PROGRESS', 409);
-      if (this.used(orderKey) >= LIMIT) throw new SubscriptionError('MONTHLY_LIMIT_REACHED', 429);
+      if (usage >= LIMIT) throw new SubscriptionError('MONTHLY_LIMIT_REACHED', 429);
       this.db.prepare(`INSERT INTO analyses VALUES(?,?,?,'pending',NULL,?,?)
         ON CONFLICT(order_key,request_id) DO UPDATE SET status='pending',result_json=NULL,updated_at=excluded.updated_at`).run(orderKey, requestId, imageHash, now, now);
       return { result: null };
@@ -79,11 +80,12 @@ class UsageStore {
   close() { this.db.close(); }
 }
 function createSubscriptions(env = process.env) {
+  if (env.BILLING_REQUIRED !== undefined && !['true','false'].includes(env.BILLING_REQUIRED)) throw new Error('Invalid BILLING_REQUIRED');
   const required = env.BILLING_REQUIRED === 'true';
   let auth;
   let store;
   if (required) {
-    if (!env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || !env.SUBSCRIPTION_DB_PATH) throw new Error('Billing requires Google Play credentials and a persistent SUBSCRIPTION_DB_PATH');
+    if (!env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || !env.SUBSCRIPTION_DB_PATH || !isAbsolute(env.SUBSCRIPTION_DB_PATH)) throw new Error('Billing requires Google Play credentials and a persistent SUBSCRIPTION_DB_PATH');
     const credentials = JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
     if (!credentials.client_email || !credentials.private_key) throw new Error('Invalid Google Play service account configuration');
     auth = new GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/androidpublisher'] });

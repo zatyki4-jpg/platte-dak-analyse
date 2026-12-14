@@ -29,10 +29,33 @@ test('ten slots, failed analysis refund, idempotency and separate renewal period
 });
 test('expired in-flight reservation is released after server crash', () => {
   const store = new UsageStore(':memory:');
-  try { store.reserve('order','r','hash',1); store.reserve('order','r','hash',700001); assert.equal(store.used('order'),1); } finally { store.close(); }
+  try { store.reserve('order','r','hash',1); store.reserve('order','r','hash',700001); assert.equal(store.used('order',700002),1); } finally { store.close(); }
 });
 test('grace period extensions do not reset quota; paid renewal does', () => {
   const initial = purchase(); const grace = purchase('SUBSCRIPTION_STATE_IN_GRACE_PERIOD'); grace.lineItems[0].expiryTime = '2030-02-01T00:00:00Z';
   assert.equal(entitlementFromPurchase(initial).orderKey,entitlementFromPurchase(grace).orderKey);
   assert.notEqual(entitlementFromPurchase(initial).orderKey,entitlementFromPurchase(purchase('SUBSCRIPTION_STATE_ACTIVE','GPA.123..1')).orderKey);
+});
+
+test('status releases a stale tenth slot before the next upload', () => {
+  const store = new UsageStore(':memory:');
+  try {
+    for(let i=0;i<9;i++){
+      store.reserve('period',String(i),'hash',1);
+      store.complete('period',String(i),{ok:true});
+    }
+    store.reserve('period','last','hash',1);
+    assert.equal(store.used('period',599999),10);
+    assert.equal(store.used('period',600002),9);
+    store.reserve('period','replacement','hash',600003);
+    assert.equal(store.used('period',600004),10);
+  } finally {store.close();}
+});
+
+test('reject invalid billing flags and temporary storage for payments',()=>{
+  const {createSubscriptions}=require('./subscriptions');
+  assert.throws(()=>createSubscriptions({BILLING_REQUIRED:'ture'}),/BILLING_REQUIRED/);
+  for (const path of [':memory:', 'relative.sqlite']) {
+    assert.throws(()=>createSubscriptions({BILLING_REQUIRED:'true',GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:'{}',SUBSCRIPTION_DB_PATH:path}),/persistent/);
+  }
 });
