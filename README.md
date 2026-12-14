@@ -1,39 +1,61 @@
-# Platte Dak Analyse 🏠
+# Platte Dak Analyse / Flat Roofs
 
-AI-powered technische analyse van platte daken. Upload een foto → krijg een volledig technisch rapport in PL/NL/EN.
+Flat roof photo risk assessment for homeowners in NL, PL and EN. Operator: Marka Construct BV.
 
-## Lokaal draaien
+## Release scope
 
-```bash
-npm install
-cp .env.example .env
-# Vul je ANTHROPIC_API_KEY in in .env
-npm start
-# Open http://localhost:3000
-```
+- Google Play package: `be.markaconstruct.plattedakanalyse`.
+- Product: `pda_monthly_10`, base plan `monthly`, automatic monthly renewal.
+- Approved price: EUR 20 including tax in the euro market.
+- Ten successful photo analyses per paid order period; no automatic overage, no rollover.
+- Failed or rejected analysis releases the reserved slot. Idempotency keys protect retries.
+- A paid renewal is identified by Google's `latestSuccessfulOrderId`, rather than the device clock or an extension of a grace period.
+- Server verifies the purchase with Google before every protected request and acknowledges eligible purchases.
+- No separate user accounts; Google Play restores purchases on the same Play account.
 
-## Deploy op Railway
+## Server
 
-1. Push naar GitHub
-2. Ga naar [railway.app](https://railway.app) → New Project → Deploy from GitHub
-3. Selecteer deze repo
-4. Ga naar **Variables** → voeg toe:
-   ```
-   ANTHROPIC_API_KEY = sk-ant-...jouw-sleutel...
-   ```
-5. Railway deploy automatisch — je krijgt een publieke URL
+Use Node.js 24 or later. Run `npm ci`, `npm test`, then `npm start`.
 
-## Hoe werkt het
+| Variable | Requirement |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Required for analysis; secret |
+| `ANTHROPIC_MODEL` | Optional model override; existing model remains the default |
+| `PORT` | Optional, defaults to 3000 |
+| `BILLING_REQUIRED` | Set to `true` only with the verified Play product, service account and persistent storage configured |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Private service account JSON, server only; required when billing is enforced |
+| `SUBSCRIPTION_DB_PATH` | Absolute SQLite path on a persistent mounted volume; required when billing is enforced |
 
-- Gebruiker upload een foto van een plat dak
-- Backend stuurt het naar Claude AI (Anthropic)
-- AI analyseert en geeft terug: systeem, materiaal, normen (TV244/TV215), risico's
-- Resultaat in 3 talen: PL / NL / EN
-- Export naar CSV mogelijk
+When `BILLING_REQUIRED` is true, the process refuses to start without its credentials and persistent database path. Do not mount the SQLite volume on multiple replicas. Run exactly one application replica. Do not enable Android purchases until the verifier and quota tests on the internal track pass. When billing is disabled, the existing web analysis remains available and the purchase button is hidden.
 
-## Tech stack
+Endpoints:
 
-- Node.js + Express (backend)
-- Vanilla JS PWA (frontend — werkt op telefoon en PC)
-- Anthropic Claude API (AI-analyse)
-- Railway (hosting)
+- `GET /health`
+- `GET /api/subscription/config`
+- `GET /api/subscription/status`, Authorization bearer Google Play purchase token
+- `POST /api/analyze`, image base64 and matching media type; when billing is enabled, bearer purchase token plus a unique `Idempotency-Key`
+- Retired bank detail routes return HTTP 410.
+
+Purchase tokens, photo bytes and raw model responses must never be logged. Photos are processed in memory. Temporary analysis result text is removed after 30 days by daily cleanup; usage metadata is removed after 400 days of inactivity for the paid period. Encrypted infrastructure backups, if enabled separately, need an aligned retention policy.
+
+## Android
+
+Native Java application with a restricted WebView and Google Play Billing. Uses API 36, minimum API 26, JDK 17 and Gradle 8.11.1. Install Android SDK Platform 36 and Build Tools 35.0.0 or a compatible version supported by AGP 8.9.2. Set `ANDROID_HOME` or a local `android/local.properties` SDK path.
+
+The release signing configuration reads `PDA_KEYSTORE_PATH`, `PDA_KEYSTORE_PASSWORD`, and `PDA_KEY_PASSWORD` from the process environment. Key alias: `pda-upload`. Keep the upload key and its passwords out of Git.
+
+Run Gradle from `android`: `gradle bundleRelease lintRelease`. The AAB output is `android/app/build/outputs/bundle/release/app-release.aab`.
+
+The app has camera capture through the system camera, system photo selection, CSV export through the Android document picker, purchase restoration and the Play subscription management link. It does not ask for gallery-wide access. TLS errors are never bypassed. Subscription purchase data is held in memory and restored from Google Play on launch.
+
+## Store setup and verification
+
+1. Upload the signed AAB to an internal-track draft to enable subscription product setup.
+2. Create `pda_monthly_10` and the auto-renewing `monthly` base plan with a one-month period and EUR 20 tax-inclusive price in the intended euro markets. Confirm the price shown by Play.
+3. Authorize a verifier service account for this application only. Its role must support reading purchases and acknowledging subscriptions. No release publishing permission is needed by this application server.
+4. Provision the persistent single-replica SQLite volume and set the server billing environment variables.
+5. Publish the privacy and terms pages, finish app access, Data Safety, content rating, target audience, ads and store listing declarations according to the final deployed implementation.
+6. On the internal Play installation verify: purchase and acknowledgement, pending purchase, restore, cancelled/expired/on-hold access, ten-successful-analysis limit, failed-analysis refund, retry deduplication and paid renewal reset.
+7. Complete the production release only after those checks succeed. A store draft or uploaded AAB is not a public release.
+
+The model must not certify standards compliance from a photo or invent standard references or measurements. The app requires explicit photo transmission confirmation and renders model text as text rather than HTML.
