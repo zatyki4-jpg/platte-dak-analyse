@@ -107,5 +107,12 @@ app.use((error,req,res,next) => {
   console.error(JSON.stringify({event:'request_failed',kind:error.name || 'Error'}));
   res.status(500).json({error:'SERVER_ERROR'});
 });
-if(require.main===module) app.listen(process.env.PORT || 3000,()=>console.log('Platte Dak Analyse started'));
+if(require.main===module) {
+  app.listen(process.env.PORT || 3000,()=>console.log('Platte Dak Analyse started'));
+  if(process.env.PLAY_VERIFIER_EMAIL && (process.env.PLAY_KEY_SETUP==='true' || process.env.PLAY_CHECK_PRODUCT==='true')) {
+    require('./play-identity').checkSetup(process.env,require('./subscriptions'))
+      .catch(error=>console.error('PDA_VERIFIER_CHECK_FAILED',Number(error.response?.status)||0,
+        ['EACCES','ENOENT','EROFS','EEXIST'].includes(error.code)?error.code:'check_configuration'));
+  }
+}
 module.exports={app,validateImage,validateResult};

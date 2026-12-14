@@ -85,8 +85,8 @@ function createSubscriptions(env = process.env) {
   let auth;
   let store;
   if (required) {
-    if (!env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || !env.SUBSCRIPTION_DB_PATH || !isAbsolute(env.SUBSCRIPTION_DB_PATH)) throw new Error('Billing requires Google Play credentials and a persistent SUBSCRIPTION_DB_PATH');
-    const credentials = JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
+    if ((!env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON && !env.PLAY_VERIFIER_EMAIL) || !env.SUBSCRIPTION_DB_PATH || !isAbsolute(env.SUBSCRIPTION_DB_PATH)) throw new Error('Billing requires Google Play credentials and a persistent SUBSCRIPTION_DB_PATH');
+    const credentials = env.PLAY_VERIFIER_EMAIL ? require('./play-identity').readIdentity(env).credentials : JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON);
     if (!credentials.client_email || !credentials.private_key) throw new Error('Invalid Google Play service account configuration');
     auth = new GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/androidpublisher'] });
     store = new UsageStore(env.SUBSCRIPTION_DB_PATH);

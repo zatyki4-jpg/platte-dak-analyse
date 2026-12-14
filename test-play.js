@@ -71,3 +71,17 @@ test('usage and retries survive a disk database restart',t=>{
   assert.deepEqual(db.reserve('order','request','photo').result,{Status:'NEW'});
   assert.equal(db.used('order'),1);
 });
+test('private Play key stays server-side, survives restart and cannot regenerate during billing',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pda-identity-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const {provision,readIdentity}=require('./play-identity');
+  const env={RAILWAY_VOLUME_MOUNT_PATH:dir,PLAY_VERIFIER_EMAIL:'example@example.invalid',SUBSCRIPTION_DB_PATH:dir+'/usage/usage.sqlite',PLAY_KEY_SETUP:'true'};
+  await assert.rejects(provision({...env,BILLING_REQUIRED:'true'}));
+  await assert.rejects(provision({...env,SUBSCRIPTION_DB_PATH:'/tmp/outside.sqlite'}));
+  const first=await provision(env);
+  const second=readIdentity({...env,PLAY_KEY_SETUP:'false'});
+  assert.equal(first.cert.fingerprint256,second.cert.fingerprint256);
+  assert.ok(first.cert.toString().startsWith('-----BEGIN CERTIFICATE-----'));
+  const service=createSubscriptions({...env,PLAY_KEY_SETUP:'false',BILLING_REQUIRED:'true'});
+  try {assert.ok(service.config.configured);assert.ok(!JSON.stringify(service.config).includes('PRIVATE'));} finally { service.store.close(); }
+});
