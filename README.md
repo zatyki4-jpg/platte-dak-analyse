@@ -59,3 +59,9 @@ The app has camera capture through the system camera, system photo selection, CS
 7. Complete the production release only after those checks succeed. A store draft or uploaded AAB is not a public release.
 
 The model must not certify standards compliance from a photo or invent standard references or measurements. The app requires explicit photo transmission confirmation and renders model text as text rather than HTML.
+
+### Railway billing and Play review
+
+With a single replica, mount the private data volume at /data, set SUBSCRIPTION_DB_PATH to /data/usage/usage.sqlite and configure PLAY_VERIFIER_EMAIL. This mode replaces GOOGLE_PLAY_SERVICE_ACCOUNT_JSON. Bootstrap only once with PLAY_KEY_SETUP=true and BILLING_REQUIRED=false. Register the X.509 public certificate with the matching service account. Keep private files off public routes, logs and source control. Set PLAY_KEY_SETUP=false and PLAY_CHECK_PRODUCT=true to check the plan on startup. Confirm the volume fingerprint is unchanged and the expected monthly product is ACTIVE before enabling BILLING_REQUIRED. Track certificate expiration and rotate before expiry.
+
+PLAY_REVIEW_HASH is the SHA-256 digest of a random 32–64 character base64url review credential held in the private Play Console App access form. It grants only the same analysis features, up to 10 successes per UTC calendar month. Disable by clearing the digest, or rotate by updating the digest and Play Console together. The raw credential is never stored in the application database, code or browser storage.

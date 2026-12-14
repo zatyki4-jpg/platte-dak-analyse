@@ -85,3 +85,15 @@ test('private Play key stays server-side, survives restart and cannot regenerate
   const service=createSubscriptions({...env,PLAY_KEY_SETUP:'false',BILLING_REQUIRED:'true'});
   try {assert.ok(service.config.configured);assert.ok(!JSON.stringify(service.config).includes('PRIVATE'));} finally { service.store.close(); }
 });
+test('review access is scoped to one monthly bucket and fails closed when disabled or revoked',()=>{
+  const {reviewAccess}=require('./subscriptions');
+  const sample='test-fixture-not-a-real-credential-1234';
+  const now=new Date('2026-12-30T12:00Z');
+  for(const hash of [undefined,'',digest('wrong')]) assert.throws(()=>reviewAccess(sample,hash,now),{code:'REVIEW_ACCESS_DENIED'});
+  const first=reviewAccess(sample,digest(sample),now);
+  assert.equal(first.expiresAt,'2027-01-01T00:00:00.000Z');
+  const rotated=sample+'x';
+  assert.equal(first.orderKey,reviewAccess(rotated,digest(rotated),now).orderKey);
+  assert.notEqual(first.orderKey,reviewAccess(sample,digest(sample),new Date(first.expiresAt)).orderKey);
+  assert.equal(first.state,'REVIEW');
+});

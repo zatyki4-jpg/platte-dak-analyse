@@ -1,5 +1,5 @@
 'use strict';
-const { createHash } = require('node:crypto');
+const { createHash, timingSafeEqual } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
 const { dirname, isAbsolute } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -79,6 +79,14 @@ class UsageStore {
   }
   close() { this.db.close(); }
 }
+function reviewAccess(secret, expectedHash, now = new Date()) {
+  if (!/^[a-f0-9]{64}$/.test(expectedHash || '') || !/^[a-zA-Z0-9_-]{32,64}$/.test(secret) ||
+      !timingSafeEqual(Buffer.from(digest(secret),'hex'),Buffer.from(expectedHash,'hex'))) {
+    throw new SubscriptionError('REVIEW_ACCESS_DENIED',401);
+  }
+  const ends = new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,1));
+  return {orderKey:digest('play-review:'+now.toISOString().slice(0,7)),expiresAt:ends.toISOString(),state:'REVIEW'};
+}
 function createSubscriptions(env = process.env) {
   if (env.BILLING_REQUIRED !== undefined && !['true','false'].includes(env.BILLING_REQUIRED)) throw new Error('Invalid BILLING_REQUIRED');
   const required = env.BILLING_REQUIRED === 'true';
@@ -96,6 +104,7 @@ function createSubscriptions(env = process.env) {
   async function verify(req) {
     if (!required) return null;
     const header = req.get('Authorization') || '';
+    if(header.startsWith('Review ')) return reviewAccess(header.slice(7),env.PLAY_REVIEW_HASH);
     const match = /^Bearer ([^\s]{20,4096})$/.exec(header);
     if (!match) throw new SubscriptionError('SUBSCRIPTION_REQUIRED', 401);
     const purchaseToken = match[1];
@@ -117,6 +126,6 @@ function createSubscriptions(env = process.env) {
     }
     return entitlement;
   }
-  return { required, verify, store, config: { required, configured: Boolean(auth && store), productId: PRODUCT, basePlanId: BASE_PLAN, priceEur: 20, photoLimit: LIMIT, period: 'P1M' } };
+  return { required, verify, store, config: { required, configured: Boolean(auth && store), reviewEnabled: required && /^[a-f0-9]{64}$/.test(env.PLAY_REVIEW_HASH || ''), productId: PRODUCT, basePlanId: BASE_PLAN, priceEur: 20, photoLimit: LIMIT, period: 'P1M' } };
 }
-module.exports = { createSubscriptions, entitlementFromPurchase, UsageStore, SubscriptionError, digest, PACKAGE, PRODUCT, BASE_PLAN, LIMIT };
+module.exports = { reviewAccess, createSubscriptions, entitlementFromPurchase, UsageStore, SubscriptionError, digest, PACKAGE, PRODUCT, BASE_PLAN, LIMIT };

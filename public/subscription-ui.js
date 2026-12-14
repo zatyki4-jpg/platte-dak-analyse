@@ -18,7 +18,54 @@
   document.getElementById('analyze-btn').before(consentWrap);
   const footer=document.createElement('footer');const privacy=document.createElement('a');privacy.href='/privacy.html';const rules=document.createElement('a');rules.href='/terms.html';footer.append(privacy,document.createTextNode(' · '),rules);document.body.append(footer);
   const style=document.createElement('style');style.textContent='.subscription-card,.photo-consent{border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:18px;font-family:Syne,sans-serif;font-size:13px;line-height:1.55}.subscription-card h2{color:var(--accent);font-size:17px;margin-bottom:8px}.subscription-card p{margin-bottom:10px}.subscription-action{border:1px solid var(--accent);border-radius:6px;padding:10px;background:var(--surface2);color:var(--accent);cursor:pointer;margin:0 6px 8px 0;font:inherit}.subscription-action:disabled{opacity:.5;cursor:default}.photo-consent input{margin-right:8px;width:18px;height:18px;vertical-align:middle}.photo-consent label{display:block;margin-top:12px}footer{margin-top:24px;text-align:center;font-size:13px}footer a{color:var(--accent)}';document.head.append(style);
-  function headers() {const token=bridge?.getPurchaseToken();return token?{Authorization:'Bearer '+token}:{};}
+  const panel=document.createElement('details');
+  const summary=document.createElement('summary');
+  const code=document.createElement('input');
+  const signIn=document.createElement('button');
+  const signOut=document.createElement('button');
+  const feedback=document.createElement('p');
+  let reviewSecret='';
+  panel.id='review-access';
+  panel.hidden=true;
+  summary.textContent='Google Play review';
+  panel.style.cssText='font:14px/1.6 system-ui;margin:18px 0;color:#ccc';
+  summary.style.cursor='pointer';
+  code.type='password';
+  code.autocomplete='off';
+  code.autocapitalize='none';
+  code.spellcheck=false;
+  code.maxLength=64;
+  code.placeholder='Review access code';
+  code.setAttribute('aria-label',code.placeholder);
+  code.style.cssText='display:block;width:100%;margin:12px 0;padding:12px;border-radius:6px;border:1px solid #999;font-size:16px';
+  signIn.type=signOut.type='button';
+  signIn.className=signOut.className='subscription-action';
+  signIn.textContent='Sign in';
+  signOut.textContent='Sign out';
+  feedback.setAttribute('role','status');
+  panel.append(summary,code,signIn,signOut,feedback);
+  footer.after(panel);
+  signIn.addEventListener('click',async()=>{
+    const candidate=code.value.trim();
+    if(!/^[a-zA-Z0-9_-]{32,64}$/.test(candidate)) {feedback.textContent='Invalid access code.';return;}
+    code.value='';
+    signIn.disabled=true;
+    feedback.textContent='Checking access…';
+    try {
+      const response=await fetch('/api/subscription/status',{headers:{Authorization:'Review '+candidate},cache:'no-store',redirect:'error'});
+      const data=await response.json();
+      if(!response.ok || !data.active || data.state!=='REVIEW') throw new Error();
+      ++revision;
+      reviewSecret=candidate;
+      status=data;
+      feedback.textContent='Review access granted.';
+      render();
+      section.scrollIntoView({block:'start'});
+    } catch { feedback.textContent='Access denied. Check the code and try again.'; }
+    finally {signIn.disabled=false;}
+  });
+  signOut.addEventListener('click',()=>{reviewSecret='';location.reload();});
+  function headers() {if(reviewSecret)return {Authorization:'Review '+reviewSecret};const token=bridge?.getPurchaseToken();return token?{Authorization:'Bearer '+token}:{};}
   function message(code) {return copy[lang].errors[code] || ({NL:'De aanvraag is mislukt. Probeer opnieuw.',PL:'Nie udało się wykonać operacji. Spróbuj ponownie.',EN:'The request failed. Please try again.'})[lang];}
   function render() {
     const t=copy[lang];title.textContent=t.title;plan.textContent=nativePrice?`${nativePrice} / ${lang==='PL'?'miesiąc':lang==='NL'?'maand':'month'} · 10 ${lang==='PL'?'zdjęć':lang==='NL'?'foto’s':'photos'}`:t.plan;terms.textContent=t.terms;
@@ -32,6 +79,15 @@
     usage.textContent=status?.active?`${t.remaining}: ${status.remaining} / 10`:'';
     notice.textContent=enabled ? (bridge ? '' : {PL:'Otwórz aplikację z Google Play, aby skorzystać z abonamentu.',NL:'Open de app via Google Play om je abonnement te gebruiken.',EN:'Open the Google Play app to use your subscription.'}[lang]) : t.waiting;
     if (!enabled) usage.textContent='';
+    panel.hidden=!(enabled && config?.reviewEnabled);
+    code.hidden=signIn.hidden=Boolean(reviewSecret);
+    signOut.hidden=!reviewSecret;
+    if(reviewSecret) {
+      buy.hidden=restore.hidden=manage.hidden=true;
+      plan.hidden=terms.hidden=true;
+      title.textContent='Google Play review';
+      notice.textContent='';
+    }
   }
   async function refresh() {
     const current = ++revision;
@@ -49,6 +105,7 @@
         const data = await verify.json();
         if (current !== revision) return;
         status = verify.ok ? data : null;
+        if(reviewSecret && verify.status===401) reviewSecret='';
         render();
         if (!verify.ok) notice.textContent=message(data.error);
       } else {
