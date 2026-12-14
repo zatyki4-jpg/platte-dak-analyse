@@ -1,0 +1,73 @@
+'use strict';
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { GoogleAuth } = require('google-auth-library');
+const { createSubscriptions, UsageStore, PACKAGE, PRODUCT, BASE_PLAN, digest } = require('./subscriptions');
+
+function withBilling(t, request) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pda-play-'));
+  const filename = path.join(dir,'usage.db');
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => ({request}));
+  const service = createSubscriptions({
+    BILLING_REQUIRED:'true',
+    GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: JSON.stringify({client_email:'test@example.invalid',private_key:'test-only'}),
+    SUBSCRIPTION_DB_PATH:filename
+  });
+  t.after(() => { service.store.close(); fs.rmSync(dir,{recursive:true,force:true}); });
+  return service;
+}
+const req = {get:name => name === 'Authorization' ? 'Bearer test-transaction-not-real' : undefined};
+const purchase = () => ({
+  subscriptionState:'SUBSCRIPTION_STATE_ACTIVE',
+  acknowledgementState:'ACKNOWLEDGEMENT_STATE_PENDING',
+  lineItems:[{productId:PRODUCT,offerDetails:{basePlanId:BASE_PLAN},
+    latestSuccessfulOrderId:'test-order', expiryTime:new Date(Date.now()+86400000).toISOString()}]
+});
+test('verify the expected product and acknowledge only an eligible pending purchase',async t=>{
+  const calls = [];
+  const data = purchase();
+  const service = withBilling(t, async options => {calls.push(options);return {data};});
+  const result = await service.verify(req);
+  assert.equal(result.orderKey, digest('test-order'));
+  assert.equal(calls.length,2);
+  assert.ok(calls[0].url.endsWith('/'+PACKAGE+'/purchases/subscriptionsv2/tokens/test-transaction-not-real'));
+  assert.equal(calls[1].method,'POST');
+  assert.ok(calls[1].url.endsWith('/subscriptions/'+PRODUCT+'/tokens/test-transaction-not-real:acknowledge'));
+  data.acknowledgementState='ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED';
+  await service.verify(req);
+  assert.equal(calls.length,3);
+  data.subscriptionState='SUBSCRIPTION_STATE_ON_HOLD';
+  data.acknowledgementState='ACKNOWLEDGEMENT_STATE_PENDING';
+  await assert.rejects(service.verify(req),{code:'SUBSCRIPTION_INACTIVE'});
+  assert.equal(calls.length,4);
+});
+test('deny missing credentials and fail closed on provider and acknowledgement errors',async t=>{
+  let state=404;
+  const service=withBilling(t,async options=>{
+    if(!state && !options.method) return {data:purchase()};
+    throw Object.assign(new Error('simulated outage'),{response:{status:state||503}});
+  });
+  await assert.rejects(service.verify({get:()=>''}),{code:'SUBSCRIPTION_REQUIRED'});
+  await assert.rejects(service.verify(req),{code:'SUBSCRIPTION_INACTIVE'});
+  state=503;
+  await assert.rejects(service.verify(req),{code:'PURCHASE_VERIFICATION_UNAVAILABLE'});
+  state=0;
+  await assert.rejects(service.verify(req),{code:'PURCHASE_VERIFICATION_UNAVAILABLE'});
+  assert.equal(service.store.used(digest('test-order')),0);
+});
+test('usage and retries survive a disk database restart',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pda-disk-'));
+  const file=path.join(dir,'usage.db');
+  let db=new UsageStore(file);
+  t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+  db.reserve('order','request','photo');
+  db.complete('order','request',{Status:'NEW'});
+  db.close();
+  db=new UsageStore(file);
+  assert.equal(db.used('order'),1);
+  assert.deepEqual(db.reserve('order','request','photo').result,{Status:'NEW'});
+  assert.equal(db.used('order'),1);
+});
