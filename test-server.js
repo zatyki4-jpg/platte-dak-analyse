@@ -8,11 +8,10 @@ test('reject malformed images and enforce media signature',()=>{
 });
 test('reject incomplete and non-roof AI results',()=>{
  assert.throws(()=>validateResult({}));
- const value={Analyzable:true,Confidence:0.7,Risk_Level:'LOW'};
- for(const field of ['Systeem','Onder','Materiaal','Detail','Normen','Conformiteit','Risico','Beschrijving']) for(const lang of ['NL','PL','EN']) value[`${field}_${lang}`]='Observed';
+ const value={Analyzable:true,Confidence:0.8,view:'DETAIL',clarity:'CLEAR',surface:'BITUMEN',continuous:true,details:['LAP'],findings:[]};
  assert.equal(validateResult(value).Status,'NEW');
  assert.throws(()=>validateResult({...value,Confidence:NaN}),{code:'INVALID_AI_RESULT'});
- assert.throws(()=>validateResult({...value,Risico_NL:'  '}),{code:'INVALID_AI_RESULT'});
+ assert.throws(()=>validateResult({...value,details:['FAKE']}),{code:'INVALID_AI_RESULT'});
  value.Analyzable=false;assert.throws(()=>validateResult(value),{code:'ROOF_PHOTO_REQUIRED'});
 });
 test('billing details remain retired and absent from app HTML',async()=>{

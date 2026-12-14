@@ -87,6 +87,14 @@
   .example h3 {margin:14px 0 4px;color:#e8c547;font-size:12px;text-transform:uppercase;letter-spacing:1.2px}
   .example small {display:block;border-top:1px solid #48422f;margin-top:16px;padding-top:12px;color:#cec9ba}
   .example summary:focus-visible, button:focus-visible {outline:2px solid #e8c547;outline-offset:-3px}
+  .photo-tip {margin:0 0 16px;padding:12px 14px;border:1px solid #554b29;border-radius:10px;background:#1d1b14;font:14px/1.5 system-ui,sans-serif}
+  .photo-tip strong {display:block;color:var(--accent);font-size:15px;margin-bottom:3px}
+  .photo-tip p {color:#ece8dd}
+  .result-value {white-space:pre-line}
+  .result-value.level-LOW {color:#83d6ae}
+  .result-value.level-ELEVATED {color:#ffb165}
+  .result-value.level-HIGH {color:#ff8989}
+  .result-value.level-UNDETERMINED {color:#e8d9ae}
 </style>
 </head>
 <body>
@@ -116,8 +124,9 @@
     <small id="sample-info"></small>
   </article>
 </details>
+<aside class="photo-tip" id="photo-tip"><strong></strong><p></p></aside>
 <div class="upload-zone" id="dropzone">
-  <input type="file" id="file-input" accept="image/*">
+  <input type="file" id="file-input" accept="image/*" aria-describedby="photo-tip" aria-labelledby="upload-text">
   <svg class="upload-icon" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="4" y="6" width="40" height="36" rx="7"/><path d="M4 35l12-12 8 8 6-6 14 13"/><circle cx="31" cy="17" r="4"/></svg>
   <div class="upload-text" id="upload-text">Kies een dakfoto</div>
   <div class="upload-sub">JPG · PNG · WEBP · HEIC/HEIF</div>
@@ -125,7 +134,7 @@
 
 <label class="camera-btn" for="camera-input">
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" style="vertical-align:middle;margin-right:6px"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg><span id="camera-text">Maak een foto</span>
-  <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none">
+  <input type="file" id="camera-input" accept="image/*" aria-describedby="photo-tip" capture="environment" style="display:none">
 </label>
 
 <p id="photo-status" role="status" style="color:var(--accent);font-size:14px;line-height:1.55"></p>
@@ -159,10 +168,10 @@ const T = {
     loading: 'Analyseren... even geduld',
     export: 'Exporteer CSV',
     sec_tech: 'Technische analyse',
-    sec_desc: 'Beschrijving',
-    l_systeem: 'Systeem', l_onder: 'Onderbouw', l_mat: 'Materiaal',
-    l_conform: 'Zichtbare positieve punten',
-    l_detail: 'Detail', l_norm: 'Normen', l_risk: 'Risico'
+    sec_desc: 'Volgende stap',
+    l_systeem: 'Dakbedekking en beeld', l_onder: 'Onderbouw', l_mat: 'Materiaal',
+    l_conform: 'Continuïteit van de afdichting',
+    l_detail: 'Wat is waar te zien?', l_norm: 'Normen', l_risk: 'Waarom deze beoordeling?'
   },
   PL: {
     subtitle: 'AI · Techniczna analiza dachu · v1.0',
@@ -174,10 +183,10 @@ const T = {
     loading: 'Analizuję... chwilę',
     export: 'Eksportuj CSV',
     sec_tech: 'Analiza techniczna',
-    sec_desc: 'Opis',
-    l_systeem: 'System', l_onder: 'Podkonstrukcja', l_mat: 'Materiał',
-    l_conform: 'Widoczne pozytywne cechy',
-    l_detail: 'Detal', l_norm: 'Normy', l_risk: 'Ryzyko'
+    sec_desc: 'Co dalej?',
+    l_systeem: 'Pokrycie i zakres zdjęcia', l_onder: 'Konstrukcja i warstwy', l_mat: 'Materiał',
+    l_conform: 'Ciągłość pokrycia',
+    l_detail: 'Co widać i gdzie', l_norm: 'Normy', l_risk: 'Dlaczego taka ocena?'
   },
   EN: {
     subtitle: 'AI · Technical roof analysis · v1.0',
@@ -189,13 +198,18 @@ const T = {
     loading: 'Analysing... please wait',
     export: 'Export CSV',
     sec_tech: 'Technical analysis',
-    sec_desc: 'Description',
-    l_systeem: 'System', l_onder: 'Structure', l_mat: 'Material',
-    l_conform: 'Positive visible observations',
-    l_detail: 'Detail', l_norm: 'Standards', l_risk: 'Risk'
+    sec_desc: 'Next steps',
+    l_systeem: 'Roof covering and view', l_onder: 'Structure', l_mat: 'Material',
+    l_conform: 'Membrane continuity',
+    l_detail: 'Visible details and locations', l_norm: 'Standards', l_risk: 'Reason for this rating'
   }
 };
 
+const photoTips={
+  PL:['Najlepszy wynik daje zbliżenie jednego detalu','Pokaż cały wpust, zakład papy lub obróbkę i kawałek pokrycia wokół. Zdjęcie ogólne pozwala tylko na wstępną ocenę. Rób zdjęcia z bezpiecznego miejsca.'],
+  NL:['Eén detail van dichtbij geeft het beste resultaat','Toon de volledige dakafvoer, overlap of slab met een stuk dakbedekking eromheen. Een overzichtsfoto geeft enkel een eerste indruk. Fotografeer vanaf een veilige plek.'],
+  EN:['For best results, take a close-up of one detail','Show the whole drain, membrane lap or flashing with some surrounding roofing. A wide shot gives only a first impression. Take photos from a safe location.']
+};
 const examples = {
   NL:['Bekijk een voorbeeldanalyse','Water rond de dakafvoer','Wat is zichtbaar?','Rond de afvoer staat water. Bladeren bedekken een deel van het rooster.','Verhoogd risico','De bladeren kunnen de afvoer vertragen. Op één foto zie je niet hoe lang het water er al staat of wat de oorzaak is.','Wat laat je nakijken?','Laat een dakwerker het rooster, de afvoer en de aansluiting met de dakbedekking controleren.','Dit is een voorbeeld. Je hoeft geen foto te delen en je verbruikt geen analyse.'],
   PL:['Zobacz przykładową analizę','Woda wokół wpustu dachowego','Co widać?','Wokół wpustu stoi woda. Liście zasłaniają część kratki.','Podwyższone ryzyko','Liście mogą spowalniać odpływ. Z jednego zdjęcia nie da się ustalić, jak długo stoi woda ani co jest tego przyczyną.','Co zlecić dekarzowi?','Poproś o sprawdzenie kratki, drożności odpływu i połączenia wpustu z pokryciem dachu.','To przykład. Nie wysyłasz zdjęcia i nie zużywasz limitu analiz.'],
@@ -224,6 +238,8 @@ function setLang(lang) {
     document.getElementById('sample-'+key).textContent=examples[lang][i];
   });
   const t = T[lang];
+  document.querySelector('#photo-tip strong').textContent=photoTips[lang][0];
+  document.querySelector('#photo-tip p').textContent=photoTips[lang][1];
   document.getElementById('subtitle').textContent = t.subtitle;
   document.getElementById('upload-text').textContent = t.upload;
   document.getElementById('camera-text').textContent = t.camera;
@@ -409,7 +425,9 @@ function renderResult(d) {
   resultGrid.appendChild(techHead);
   const levels = {NL:['Laag','Verhoogd','Hoog','Niet te bepalen'],PL:['Niskie','Podwyższone','Wysokie','Nie można określić'],EN:['Low','Elevated','High','Undetermined']};
   const index = ['LOW','ELEVATED','HIGH'].indexOf(d.Risk_Level);
-  addRow({PL:'Poziom ryzyka',NL:'Risiconiveau',EN:'Risk level'}[L],levels[L][index < 0 ? 3 : index], 'risk');
+  addRow({PL:'Poziom ryzyka',NL:'Risiconiveau',EN:'Risk level'}[L],levels[L][index < 0 ? 3 : index], 'level-'+d.Risk_Level);
+  addRow(t.l_risk,d['Risico_'+L] || '—','');
+  addRow(t.sec_desc,d['Beschrijving_'+L] || '—','accent');
 
   [
     { label: t.l_systeem, key: `Systeem_${L}`, cls: 'accent' },
@@ -417,23 +435,8 @@ function renderResult(d) {
     { label: t.l_mat,     key: `Materiaal_${L}`,cls: '' },
     { label: t.l_detail,  key: `Detail_${L}`,   cls: '' },
     { label: t.l_norm,    key: `Normen_${L}`,      cls: 'norma' },
-    { label: t.l_conform, key: `Conformiteit_${L}`, cls: 'conform' },
-    { label: t.l_risk,    key: `Risico_${L}`,   cls: 'risk' },
+    { label: t.l_conform, key: `Conformiteit_${L}`, cls: '' },
   ].forEach(r => addRow(r.label, d[r.key] || '—', r.cls));
-
-  const descHead = document.createElement('div');
-  descHead.className = 'section-head';
-  descHead.textContent = t.sec_desc;
-  resultGrid.appendChild(descHead);
-
-  const descRow = document.createElement('div');
-  descRow.className = 'result-row';
-  const description = document.createElement('div');
-  description.className = 'result-value';
-  description.style.cssText = 'grid-column:1/-1;padding:14px';
-  description.textContent = d[`Beschrijving_${L}`] || '';
-  descRow.appendChild(description);
-  resultGrid.appendChild(descRow);
 
   resultGrid.style.display = 'flex';
   exportBtn.style.display = 'block';

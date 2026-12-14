@@ -53,9 +53,11 @@ test('owner activation, separate entitlement, persistent login, logout and faile
   global.fetch=async (url,options)=>{
     if(String(url).startsWith(root)) return actualFetch(url,options);
     assert.equal(url,'https://api.anthropic.com/v1/messages');
+    const request=JSON.parse(options.body);
+    assert.equal(request.output_config.format.type,'json_schema');
+    assert.equal(request.output_config.format.schema.additionalProperties,false);
     calls++;
-    const value={Analyzable:true,Confidence:0.8,Risk_Level:'LOW'};
-    for(const field of ['Systeem','Onder','Materiaal','Detail','Normen','Conformiteit','Risico','Beschrijving']) for(const lang of ['NL','PL','EN']) value[field+'_'+lang]='Test';
+    const value={Analyzable:true,Confidence:0.8,view:'DETAIL',clarity:'CLEAR',surface:'BITUMEN',continuous:true,details:['LAP'],findings:[]};
     return Response.json({content:[{type:'text',text:JSON.stringify(value)}]});
   };
   t.after(()=>{global.fetch=actualFetch;});
