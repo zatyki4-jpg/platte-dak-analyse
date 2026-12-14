@@ -20,13 +20,22 @@ app.use('/api', (req,res,next) => {
   } else if (++current.count>30) { res.set('Retry-After','60'); return res.status(429).json({error:'RATE_LIMITED'}); }
   res.set('Cache-Control','no-store'); next();
 });
+const owner=require('./owner').installOwner(app,subscriptions.store);
+function verifyAccess(req) {
+  if(req.get('X-PDA-Owner')==='1') {
+    if(!owner) throw new SubscriptionError('OWNER_EXPIRED',401);
+    return owner.authorize(req);
+  }
+  return subscriptions.verify(req);
+}
 app.use(express.json({limit:'7mb'}));
 app.get(['/api/billing/profile','/billing.js'], (req,res) => res.status(410).end());
-app.get('/api/subscription/config', (req,res) => res.json(subscriptions.config));
+app.get('/api/subscription/config', (req,res) => res.json({...subscriptions.config,owner:owner?.info(req)}));
 app.get('/api/subscription/status', async (req,res,next) => {
   try {
-    const entitlement=await subscriptions.verify(req);
+    const entitlement=await verifyAccess(req);
     if(!entitlement) return res.json({active:false,configured:false,limit:10,used:0});
+    if(entitlement.state==='ADMIN') return res.json({active:true,configured:true,state:'ADMIN',expiresAt:entitlement.expiresAt});
     const used=subscriptions.store.used(entitlement.orderKey);
     res.json({active:true,configured:true,limit:10,used,remaining:Math.max(0,10-used),expiresAt:entitlement.expiresAt,state:entitlement.state});
   } catch(error) { next(error); }
@@ -69,11 +78,11 @@ app.post('/api/analyze', async (req,res,next) => {
     const {image,mediaType}=req.body || {};
     const detectedType=validateImage(image,mediaType);
     if(!process.env.ANTHROPIC_API_KEY) throw new SubscriptionError('ANALYSIS_UNAVAILABLE',503);
-    entitlement=await subscriptions.verify(req);
+    entitlement=await verifyAccess(req);
     if(entitlement) {
       requestId=req.get('Idempotency-Key');
       if(!requestId || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new SubscriptionError('IDEMPOTENCY_KEY_REQUIRED',400);
-      const reservation=subscriptions.store.reserve(entitlement.orderKey,requestId,digest(image));
+      const reservation=subscriptions.store.reserve(entitlement.orderKey,requestId,digest(image),Date.now(),entitlement.state==='ADMIN' ? Infinity : undefined);
       if(reservation.result) return res.json(reservation.result);
       reserved=true;
     }
@@ -108,6 +117,7 @@ app.use((error,req,res,next) => {
   res.status(500).json({error:'SERVER_ERROR'});
 });
 if(require.main===module) {
+  if(owner) console.log('PDA_OWNER_LOGIN_READY',owner.canActivate()?'activation':'password');
   app.listen(process.env.PORT || 3000,()=>console.log('Platte Dak Analyse started'));
   if(process.env.PLAY_VERIFIER_EMAIL && (process.env.PLAY_KEY_SETUP==='true' || process.env.PLAY_CHECK_PRODUCT==='true')) {
     require('./play-identity').checkSetup(process.env,require('./subscriptions'))

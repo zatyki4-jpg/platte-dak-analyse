@@ -10,8 +10,8 @@ Flat roof photo risk assessment for homeowners in NL, PL and EN. Operator: Marka
 - Ten successful photo analyses per paid order period; no automatic overage, no rollover.
 - Failed or rejected analysis releases the reserved slot. Idempotency keys protect retries.
 - A paid renewal is identified by Google's `latestSuccessfulOrderId`, rather than the device clock or an extension of a grace period.
-- Server verifies the purchase with Google before every protected request and acknowledges eligible purchases.
-- No separate user accounts; Google Play restores purchases on the same Play account.
+- Server verifies each customer purchase with Google before analysis and acknowledges eligible purchases.
+- Customers restore purchases through Google Play without a separate app account. The company administrator signs in separately.
 
 ## Server
 
@@ -25,6 +25,9 @@ Use Node.js 24 or later. Run `npm ci`, `npm test`, then `npm start`.
 | `BILLING_REQUIRED` | Set to `true` only with the verified Play product, service account and persistent storage configured |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Private service account JSON, server only; required when billing is enforced |
 | `SUBSCRIPTION_DB_PATH` | Absolute SQLite path on a persistent mounted volume; required when billing is enforced |
+| `PDA_OWNER_EMAIL` | Server-side identity for the sole company administrator |
+| `PDA_OWNER_SETUP_HASH` | Lowercase SHA-256 hex digest of a random single-use activation code with at least 128 bits of entropy |
+| `PDA_OWNER_SETUP_UNTIL` | ISO 8601 UTC expiry of the current activation code |
 
 When `BILLING_REQUIRED` is true, the process refuses to start without its credentials and persistent database path. Do not mount the SQLite volume on multiple replicas. Run exactly one application replica. Do not enable Android purchases until the verifier and quota tests on the internal track pass. When billing is disabled, the existing web analysis remains available and the purchase button is hidden.
 
@@ -37,6 +40,12 @@ Endpoints:
 - Retired bank detail routes return HTTP 410.
 
 Purchase tokens, photo bytes and raw model responses must never be logged. Photos are processed in memory. Temporary analysis result text is removed after 30 days by daily cleanup; usage metadata is removed after 400 days of inactivity for the paid period. Encrypted infrastructure backups, if enabled separately, need an aligned retention policy.
+
+## Company sign-in
+
+Owner login is available when the persistent billing store and owner identity are configured. Deliver the short-lived activation code privately. Only its digest goes in deployment settings. The owner chooses a separate password on first login. The server stores its salted scrypt hash. A new hash and expiry enable recovery. Consuming the new code invalidates previous sessions. Remove the configured email and redeploy to disable owner access.
+
+The HTTPS form posts JSON to `/api/owner/login` and `/api/owner/logout` with `X-PDA-Owner: 1`. Owner analyses require this header, a valid 30-day server session and an idempotency key. Owner access covers analyses only. Each successful request uses company AI credit independently of the 10-photo customer and reviewer quotas. Never log codes, passwords, cookies or authorization headers.
 
 ## Android
 

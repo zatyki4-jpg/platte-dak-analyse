@@ -65,23 +65,131 @@
     finally {signIn.disabled=false;}
   });
   signOut.addEventListener('click',()=>{reviewSecret='';location.reload();});
-  function headers() {if(reviewSecret)return {Authorization:'Review '+reviewSecret};const token=bridge?.getPurchaseToken();return token?{Authorization:'Bearer '+token}:{};}
-  function message(code) {return copy[lang].errors[code] || ({NL:'De aanvraag is mislukt. Probeer opnieuw.',PL:'Nie udało się wykonać operacji. Spróbuj ponownie.',EN:'The request failed. Please try again.'})[lang];}
+  const ownerLabels={
+    PL:{login:'Logowanie administratora',title:'Administrator',active:'Dostęp do analiz bez abonamentu',email:'Adres e-mail',code:'Jednorazowy kod aktywacyjny',password:'Hasło',newPass:'Ustaw hasło (15–128 znaków)',submit:'Zaloguj się',activate:'Aktywuj konto',logout:'Wyloguj',denied:'Sprawdź dane logowania i ważność kodu.',slow:'Za dużo prób. Spróbuj ponownie za 5 minut.',failed:'Nie udało się potwierdzić sesji. Sprawdź połączenie i spróbuj ponownie.',expired:'Sesja wygasła. Zaloguj się ponownie.',link:'Abonament lub logowanie',hint:'Użyj osobnego hasła do tej aplikacji. Nie wpisuj hasła do Gmaila.'},
+    EN:{login:'Administrator sign-in',title:'Administrator',active:'Analysis access without a subscription',email:'Email address',code:'One-time activation code',password:'Password',newPass:'Create password (15–128 characters)',submit:'Sign in',activate:'Activate account',logout:'Sign out',denied:'Check your details and code validity.',slow:'Too many attempts. Try again in 5 minutes.',failed:'Cannot confirm session. Check your connection and try again.',expired:'Session expired. Sign in again.',link:'Subscription or sign-in',hint:'Choose a separate password for this app. Never enter your Gmail password.'},
+    NL:{login:'Inloggen als beheerder',title:'Beheerder',active:'Toegang tot analyses zonder abonnement',email:'E-mailadres',code:'Eenmalige activeringscode',password:'Wachtwoord',newPass:'Kies een wachtwoord (15–128 tekens)',submit:'Inloggen',activate:'Account activeren',logout:'Uitloggen',denied:'Controleer je gegevens en de geldigheid van de code.',slow:'Te veel pogingen. Probeer het over 5 minuten opnieuw.',failed:'Sessie niet bevestigd. Controleer je verbinding en probeer opnieuw.',expired:'Sessie verlopen. Log opnieuw in.',link:'Abonnement of inloggen',hint:'Kies een apart wachtwoord voor deze app. Vul je Gmail-wachtwoord nooit in.'}
+  };
+  const ownerBox=document.createElement('section');
+  ownerBox.id='owner';
+  ownerBox.hidden=true;
+  ownerBox.innerHTML=`
+    <details><summary></summary>
+      <form method="post" action="/api/owner/login">
+        <label><span></span><input name="email" type="email" autocomplete="username" autocapitalize="none" maxlength="254" required></label>
+        <label><span></span><input name="code" type="password" autocomplete="off" autocapitalize="none" maxlength="80"></label>
+        <label><span></span><input name="password" type="password" minlength="15" maxlength="128" required></label>
+        <p></p><button type="submit"></button>
+      </form>
+    </details>
+    <div hidden><strong></strong><button type="button"></button><p></p></div>
+    <p role="status"></p>`;
+  document.querySelector('header').after(ownerBox);
+  const el=sel=>ownerBox.querySelector(sel);
+  const ownerForm=el('form'),fields=ownerForm.elements,ownerFeedback=el('[role=status]');
+  const ownerSubmit=el('form button'),ownerLogout=el('div button');
+  const errorBox=document.getElementById('error-box');
+  const goAccess=document.createElement('button');
+  goAccess.type='button';
+  goAccess.id='go-access';
+  goAccess.hidden=true;
+  errorBox.after(goAccess);
+  style.textContent+=`
+    #owner{font:15px/1.5 system-ui,sans-serif;color:var(--text);margin:-8px 0 16px}
+    #owner details,#owner div{border:1px solid #49422b;background:#1d1b14;border-radius:12px}
+    #owner summary{cursor:pointer;color:var(--accent);font-weight:600;padding:12px 14px}
+    #owner form{padding:0 14px 14px}
+    #owner label{display:block;margin-bottom:12px}
+    #owner input{display:block;margin-top:4px;width:100%;padding:12px;font:16px/1.5 system-ui,sans-serif;min-height:50px;color:var(--text);border:1px solid #777;border-radius:8px;background:var(--bg)}
+    #owner button,#go-access{cursor:pointer;color:var(--accent);font:600 15px system-ui,sans-serif;background:transparent;border:1px solid var(--accent);border-radius:8px;min-height:44px;padding:8px 12px}
+    #owner form button{width:100%;background:var(--accent);color:var(--bg);margin-top:10px}
+    #owner div{padding:14px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}
+    #owner div p{grid-column:1/-1}
+    #owner strong{color:var(--accent)}
+    #owner [hidden],#owner[hidden],#go-access[hidden]{display:none}
+    #owner p{font-size:14px;color:#ddd}
+    #owner [role=status]:not(:empty){margin-top:8px;color:#ff9999}
+    #go-access{width:100%;margin-top:12px}
+    #error-box[style*="display: none"] + #go-access{display:none}`;
+  function isOwner(){return Boolean(config?.owner?.signedIn && !reviewSecret);}
+  function renderOwner(){
+    const t=ownerLabels[lang],setup=Boolean(config?.owner?.setup);
+    ownerBox.hidden=!config?.owner || Boolean(reviewSecret);
+    el('details').hidden=isOwner();
+    el('div').hidden=!isOwner();
+    el('summary').textContent=t.login;
+    el('strong').textContent=t.title;
+    el('div p').textContent=t.active;
+    ownerLogout.textContent=t.logout;
+    fields.email.previousElementSibling.textContent=t.email;
+    fields.code.previousElementSibling.textContent=t.code;
+    fields.code.parentElement.hidden=!setup;
+    fields.code.required=setup;
+    fields.password.previousElementSibling.textContent=setup?t.newPass:t.password;
+    fields.password.autocomplete=setup?'new-password':'current-password';
+    el('form p').textContent=t.hint;
+    ownerSubmit.textContent=setup?t.activate:t.submit;
+    goAccess.textContent=config?.owner?t.link:copy[lang].title;
+  }
+  goAccess.onclick=()=> (ownerBox.hidden?section:ownerBox).scrollIntoView({block:'start'});
+  async function changeOwner(login){
+    const t=ownerLabels[lang];
+    const payload=login?{email:fields.email.value.trim(),password:fields.password.value}:{};
+    if(login && fields.code.required) payload.code=fields.code.value.trim();
+    ownerFeedback.textContent='';
+    ownerSubmit.disabled=ownerLogout.disabled=true;
+    try{
+      const response=await fetch('/api/owner/'+(login?'login':'logout'),{method:'POST',headers:{'Content-Type':'application/json','X-PDA-Owner':'1'},body:JSON.stringify(payload),redirect:'error',cache:'no-store'});
+      if(!response.ok){
+        ownerFeedback.textContent=response.status===429?t.slow:response.status===401?t.denied:t.failed;
+        return;
+      }
+      ownerForm.reset();
+      if(!login){location.reload();return;}
+      await refresh();
+      if(!isOwner()){ownerFeedback.textContent=t.failed;return;}
+      el('details').open=false;
+      errorBox.style.display='none';
+      goAccess.hidden=true;
+      ownerBox.scrollIntoView({block:'start'});
+    }catch{ownerFeedback.textContent=t.failed;}
+    finally{ownerSubmit.disabled=ownerLogout.disabled=false;}
+  }
+  ownerForm.onsubmit=e=>{e.preventDefault();changeOwner(true);};
+  ownerLogout.onclick=()=>changeOwner(false);
+  function headers() {if(isOwner())return {'X-PDA-Owner':'1'};if(reviewSecret)return {Authorization:'Review '+reviewSecret};const token=bridge?.getPurchaseToken();return token?{Authorization:'Bearer '+token}:{};}
+  function message(code) {
+    if(code==='OWNER_EXPIRED'){
+      if(config?.owner) config.owner.signedIn=false;
+      status=null;
+      render();
+      el('details').open=true;
+      goAccess.hidden=false;
+      refresh();
+      return ownerLabels[lang].expired;
+    }
+    if(['SUBSCRIPTION_REQUIRED','SUBSCRIPTION_INACTIVE'].includes(code)) goAccess.hidden=false;
+    return copy[lang].errors[code] || ({NL:'De aanvraag is mislukt. Probeer opnieuw.',PL:'Nie udało się wykonać operacji. Spróbuj ponownie.',EN:'The request failed. Please try again.'})[lang];}
   function render() {
+    renderOwner();
     const t=copy[lang];title.textContent=t.title;plan.textContent=nativePrice?`${nativePrice} / ${lang==='PL'?'miesiąc':lang==='NL'?'maand':'month'} · 10 ${lang==='PL'?'zdjęć':lang==='NL'?'foto’s':'photos'}`:t.plan;terms.textContent=t.terms;
     buy.textContent=t.buy;restore.textContent=t.restore;manage.textContent=t.manage;explanation.textContent=t.consent;consentText.textContent=t.agree;privacy.textContent=t.privacy;rules.textContent=t.rules;
     const enabled = Boolean(config?.configured && config?.required);
     const available = Boolean(bridge && enabled);
-    section.hidden = Boolean(config && !enabled);
+    section.hidden = isOwner() || Boolean(config && !enabled);
     title.hidden = plan.hidden = terms.hidden = !enabled;
     privacy.href = '/privacy.html#'+lang.toLowerCase();
     rules.href = '/terms.html#'+lang.toLowerCase();buy.hidden=!available || Boolean(status?.active);buy.disabled=!nativePrice;restore.hidden=!available;manage.hidden=!bridge || !status?.active;
-    usage.textContent=status?.active?`${t.remaining}: ${status.remaining} / 10`:'';
+    usage.textContent=status?.active && !isOwner()?`${t.remaining}: ${status.remaining} / 10`:'';
     notice.textContent=enabled ? (bridge ? '' : {PL:'Otwórz aplikację z Google Play, aby skorzystać z abonamentu.',NL:'Open de app via Google Play om je abonnement te gebruiken.',EN:'Open the Google Play app to use your subscription.'}[lang]) : t.waiting;
     if (!enabled) usage.textContent='';
-    panel.hidden=!(enabled && config?.reviewEnabled);
+    panel.hidden=isOwner() || !(enabled && config?.reviewEnabled);
     code.hidden=signIn.hidden=Boolean(reviewSecret);
     signOut.hidden=!reviewSecret;
+    if(status?.active && !goAccess.hidden){
+      goAccess.hidden=true;
+      errorBox.style.display='none';
+    }
     if(reviewSecret) {
       buy.hidden=restore.hidden=manage.hidden=true;
       plan.hidden=terms.hidden=true;
@@ -98,6 +206,11 @@
       if (current !== revision) return;
       if (typeof next.required !== 'boolean' || typeof next.configured !== 'boolean') throw new Error();
       config = next;
+      if(isOwner()){
+        status={state:'ADMIN',active:true};
+        render();
+        return;
+      }
       if (bridge) nativePrice = bridge.getPrice() || nativePrice;
       const auth = headers();
       if (config.required && config.configured && auth.Authorization) {
@@ -122,6 +235,6 @@
   }
   buy.addEventListener('click',()=>bridge?.buy());restore.addEventListener('click',()=>bridge?.restorePurchases());manage.addEventListener('click',()=>bridge?.manageSubscription());
   window.addEventListener('pda-billing',event=>{const detail=event.detail || {};if(detail.type==='price' || detail.type==='ready') {nativePrice=detail.value || nativePrice;render();}if(detail.type==='purchase' || detail.type==='ready') refresh();if(config?.required && detail.type==='pending') notice.textContent=message('PENDING');if(config?.required && detail.type==='error') notice.textContent=message(detail.value);});
-  window.PdaSubscription={headers,message,refresh,setLang(value){if(copy[value]) {lang=value;render();}},assertCanAnalyze(){if(!consent.checked) throw new Error(message('CONSENT_REQUIRED'));if(!config) throw new Error(message('PURCHASE_VERIFICATION_UNAVAILABLE'));if(config.required && !status?.active) throw new Error(message('SUBSCRIPTION_REQUIRED'));if(config.required && status.remaining<=0) throw new Error(message('MONTHLY_LIMIT_REACHED'));}};
+  window.PdaSubscription={headers,message,refresh,setLang(value){if(copy[value]) {lang=value;render();}},assertCanAnalyze(){if(!consent.checked) throw new Error(message('CONSENT_REQUIRED'));if(!config) throw new Error(message('PURCHASE_VERIFICATION_UNAVAILABLE'));if(config.required && !status?.active) throw new Error(message('SUBSCRIPTION_REQUIRED'));if(config.required && !isOwner() && status.remaining<=0) throw new Error(message('MONTHLY_LIMIT_REACHED'));}};
   render();refresh();
 })();

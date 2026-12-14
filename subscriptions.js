@@ -47,7 +47,7 @@ class UsageStore {
     this.db.prepare("UPDATE analyses SET status='failed',updated_at=? WHERE order_key=? AND status='pending' AND updated_at<?").run(now,orderKey,now-600000);
     return this.db.prepare("SELECT COUNT(*) AS used FROM analyses WHERE order_key=? AND status IN ('pending','completed')").get(orderKey).used;
   }
-  reserve(orderKey, requestId, imageHash, now = Date.now()) {
+  reserve(orderKey, requestId, imageHash, now = Date.now(), limit = LIMIT) {
     return this.transaction(() => {
       this.db.prepare('INSERT INTO periods VALUES(?,?,?) ON CONFLICT(order_key) DO UPDATE SET updated_at=excluded.updated_at').run(orderKey, now, now);
       const usage = this.used(orderKey, now);
@@ -58,7 +58,7 @@ class UsageStore {
         return { result: JSON.parse(existing.result_json) };
       }
       if (existing?.status === 'pending') throw new SubscriptionError('ANALYSIS_IN_PROGRESS', 409);
-      if (usage >= LIMIT) throw new SubscriptionError('MONTHLY_LIMIT_REACHED', 429);
+      if (usage >= limit) throw new SubscriptionError('MONTHLY_LIMIT_REACHED', 429);
       this.db.prepare(`INSERT INTO analyses VALUES(?,?,?,'pending',NULL,?,?)
         ON CONFLICT(order_key,request_id) DO UPDATE SET status='pending',result_json=NULL,updated_at=excluded.updated_at`).run(orderKey, requestId, imageHash, now, now);
       return { result: null };
