@@ -67,6 +67,26 @@
   .subscription-card p { margin-bottom:8px; }
   [hidden] {display:none!important}
   @media(max-width:480px){ .global-lang{width:100%} .global-lang button{flex:1} .subtitle{letter-spacing:1px} }
+  body, .global-lang button, .upload-text, .camera-btn, .btn, h1, .subscription-card, .photo-consent {font-family:system-ui,sans-serif !important}
+  .logo-icon {width:44px;height:44px;background:transparent}
+  h1 {font-weight:750;letter-spacing:-.7px;font-size:23px}
+  .global-lang button {border-radius:8px;min-height:42px}
+  .upload-icon {color:var(--accent)}
+  .upload-zone {padding:24px 12px;border-color:#51492b}
+  .upload-text,.camera-btn{font-weight:600;font-size:16px}
+  header {border:0;margin:0;padding:0 0 18px}
+  .subtitle {font-size:11px;color:#c1bba8}
+  .subscription-card:has(h2[hidden]) {padding:0;border:none;margin-bottom:12px;color:#bababa}
+  .subscription-card:has(h2[hidden]) p:empty {display:none}
+  .photo-consent {font-size:14px!important;background:var(--surface)}
+  .photo-consent label {font-weight:600}
+  .example {margin:0 0 19px;border:1px solid #554b29;border-radius:12px;background:#1d1b14;overflow:hidden}
+  .example summary {cursor:pointer;color:var(--accent);padding:14px;font-weight:650;font-size:15px}
+  .example article {padding:2px 16px 18px;font-size:15px;line-height:1.55}
+  .example h2 {font-size:21px;line-height:1.22;margin:5px 0 14px}
+  .example h3 {margin:14px 0 4px;color:#e8c547;font-size:12px;text-transform:uppercase;letter-spacing:1.2px}
+  .example small {display:block;border-top:1px solid #48422f;margin-top:16px;padding-top:12px;color:#cec9ba}
+  .example summary:focus-visible, button:focus-visible {outline:2px solid #e8c547;outline-offset:-3px}
 </style>
 </head>
 <body>
@@ -74,7 +94,7 @@
 <header>
   <div class="header-top">
     <div class="logo-row">
-      <div class="logo-icon">🏠</div>
+      <img class="logo-icon" alt="" src="/icon-512.png">
       <h1>Platte Dak Analyse</h1>
     </div>
     <div class="global-lang">
@@ -86,15 +106,25 @@
   <div class="subtitle" id="subtitle">AI · Technische dakanalyse · v1.0</div>
 </header>
 
+<details class="example" id="example">
+  <summary id="sample-open"></summary>
+  <article>
+    <h2 id="sample-title"></h2>
+    <h3 id="sample-seen"></h3><p id="sample-note"></p>
+    <h3 id="sample-risk"></h3><p id="sample-assess"></p>
+    <h3 id="sample-check"></h3><p id="sample-advice"></p>
+    <small id="sample-info"></small>
+  </article>
+</details>
 <div class="upload-zone" id="dropzone">
   <input type="file" id="file-input" accept="image/*">
-  <div class="upload-icon">📷</div>
+  <svg class="upload-icon" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="4" y="6" width="40" height="36" rx="7"/><path d="M4 35l12-12 8 8 6-6 14 13"/><circle cx="31" cy="17" r="4"/></svg>
   <div class="upload-text" id="upload-text">Kies een dakfoto</div>
   <div class="upload-sub">PNG, JPG, WEBP</div>
 </div>
 
 <label class="camera-btn" for="camera-input">
-  📸 <span id="camera-text">Maak een foto</span>
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" style="vertical-align:middle;margin-right:6px"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg><span id="camera-text">Maak een foto</span>
   <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none">
 </label>
 
@@ -104,7 +134,7 @@
   <label class="change-photo" for="file-input" id="change-text">foto wijzigen</label>
 </div>
 
-<button class="btn" id="analyze-btn" disabled>⚡ <span id="btn-text">Analyseer foto</span></button>
+<button class="btn" id="analyze-btn" disabled><span id="btn-text">Analyseer foto</span></button>
 <div class="error-box" id="error-box" role="alert"></div>
 <div class="loading" id="loading">
   <div class="spinner"></div>
@@ -165,6 +195,11 @@ const T = {
   }
 };
 
+const examples = {
+  NL:['Bekijk een voorbeeldanalyse','Water rond de dakafvoer','Wat is zichtbaar?','Rond de afvoer staat water. Bladeren bedekken een deel van het rooster.','Verhoogd risico','De bladeren kunnen de afvoer vertragen. Op één foto zie je niet hoe lang het water er al staat of wat de oorzaak is.','Wat laat je nakijken?','Laat een dakwerker het rooster, de afvoer en de aansluiting met de dakbedekking controleren.','Dit is een voorbeeld. Je hoeft geen foto te delen en je verbruikt geen analyse.'],
+  PL:['Zobacz przykładową analizę','Woda wokół wpustu dachowego','Co widać?','Wokół wpustu stoi woda. Liście zasłaniają część kratki.','Podwyższone ryzyko','Liście mogą spowalniać odpływ. Z jednego zdjęcia nie da się ustalić, jak długo stoi woda ani co jest tego przyczyną.','Co zlecić dekarzowi?','Poproś o sprawdzenie kratki, drożności odpływu i połączenia wpustu z pokryciem dachu.','To przykład. Nie wysyłasz zdjęcia i nie zużywasz limitu analiz.'],
+  EN:['View a sample analysis','Water around a roof drain','What is visible?','Water has pooled around the drain. Leaves cover part of the grate.','Elevated risk','The leaves may be slowing drainage. One photo cannot show how long the water has been there or what caused it to collect.','What should a roofer check?','Ask a roofer to check the grate, the drain and the joint between the drain and the roofing membrane.','This is a sample. No photo is sent and it does not count towards your limit.']
+};
 let activeLang = 'NL';
 let lastResult = null;
 let base64Data = null;
@@ -184,6 +219,9 @@ function setLang(lang) {
   document.documentElement.lang = ({NL:'nl',PL:'pl',EN:'en'})[lang];
   window.PdaSubscription?.setLang(lang);
   ['NL','PL','EN'].forEach(l => document.getElementById('btn-'+l).classList.toggle('active', l === lang));
+  ['open','title','seen','note','risk','assess','check','advice','info'].forEach((key,i)=>{
+    document.getElementById('sample-'+key).textContent=examples[lang][i];
+  });
   const t = T[lang];
   document.getElementById('subtitle').textContent = t.subtitle;
   document.getElementById('upload-text').textContent = t.upload;
@@ -227,6 +265,7 @@ consentBox.addEventListener('change', updateControls);
 updateControls();
 function handleFile(file) {
   if (processing) return;
+  document.getElementById('example').open=false;
   const mine = ++selection;
   base64Data = analysisRequestId = lastResult = null;
   previewImg.removeAttribute('src');

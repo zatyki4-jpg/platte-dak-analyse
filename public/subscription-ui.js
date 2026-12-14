@@ -12,7 +12,7 @@
   const buy=document.createElement('button');const restore=document.createElement('button');const manage=document.createElement('button');
   for(const button of [buy,restore,manage]) {button.type='button';button.className='subscription-action';}
   section.append(title,plan,terms,usage,buy,restore,manage,notice);
-  document.querySelector('header').after(section);
+  document.getElementById('example').after(section);
   const consentWrap=document.createElement('section');consentWrap.className='photo-consent';
   const explanation=document.createElement('p');const label=document.createElement('label');const consent=document.createElement('input');consent.type='checkbox';consent.id='photo-consent';const consentText=document.createElement('span');label.append(consent,consentText);consentWrap.append(explanation,label);
   document.getElementById('analyze-btn').before(consentWrap);
@@ -25,6 +25,7 @@
     buy.textContent=t.buy;restore.textContent=t.restore;manage.textContent=t.manage;explanation.textContent=t.consent;consentText.textContent=t.agree;privacy.textContent=t.privacy;rules.textContent=t.rules;
     const enabled = Boolean(config?.configured && config?.required);
     const available = Boolean(bridge && enabled);
+    section.hidden = Boolean(config && !enabled);
     title.hidden = plan.hidden = terms.hidden = !enabled;
     privacy.href = '/privacy.html#'+lang.toLowerCase();
     rules.href = '/terms.html#'+lang.toLowerCase();buy.hidden=!available || Boolean(status?.active);buy.disabled=!nativePrice;restore.hidden=!available;manage.hidden=!bridge || !status?.active;
