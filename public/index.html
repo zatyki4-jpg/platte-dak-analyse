@@ -32,7 +32,7 @@
   .upload-text { font-family: 'Syne', sans-serif; font-size: 15px; margin-bottom: 4px; }
   .upload-sub { font-size: 11px; color: var(--muted); }
   .camera-btn { display: none; width: 100%; padding: 12px; background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; font-family: 'Syne', sans-serif; font-size: 13px; cursor: pointer; margin-bottom: 16px; text-align: center; }
-  @media (max-width: 600px) { .camera-btn { display: block; } .upload-sub { display: none; } }
+  @media (max-width: 600px) { .camera-btn { display: block; } .upload-sub { margin-top:6px; color:#ccc; } }
   #preview-wrap { display: none; margin-bottom: 16px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); position: relative; }
   #preview-img { width: 100%; max-height: 260px; object-fit: contain; display: block; }
   .preview-badge { position: absolute; top: 10px; right: 10px; background: var(--accent); color: #000; font-size: 10px; font-family: 'Syne', sans-serif; font-weight: 700; padding: 3px 8px; border-radius: 3px; text-transform: uppercase; }
@@ -120,7 +120,7 @@
   <input type="file" id="file-input" accept="image/*">
   <svg class="upload-icon" width="48" height="48" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><rect x="4" y="6" width="40" height="36" rx="7"/><path d="M4 35l12-12 8 8 6-6 14 13"/><circle cx="31" cy="17" r="4"/></svg>
   <div class="upload-text" id="upload-text">Kies een dakfoto</div>
-  <div class="upload-sub">PNG, JPG, WEBP</div>
+  <div class="upload-sub">JPG · PNG · WEBP · HEIC/HEIF</div>
 </div>
 
 <label class="camera-btn" for="camera-input">
@@ -128,6 +128,7 @@
   <input type="file" id="camera-input" accept="image/*" capture="environment" style="display:none">
 </label>
 
+<p id="photo-status" role="status" style="color:var(--accent);font-size:14px;line-height:1.55"></p>
 <div id="preview-wrap">
   <img id="preview-img" src="" alt="">
   <div class="preview-badge" id="badge-text">✓ klaar</div>
@@ -263,73 +264,109 @@ function updateControls() {
 }
 consentBox.addEventListener('change', updateControls);
 updateControls();
-function handleFile(file) {
-  if (processing) return;
-  document.getElementById('example').open=false;
-  const mine = ++selection;
-  base64Data = analysisRequestId = lastResult = null;
-  previewImg.removeAttribute('src');
-  previewWrap.style.display = resultGrid.style.display = exportBtn.style.display = errorBox.style.display = 'none';
-  consentBox.checked = false;
-  fileInput.value = cameraInput.value = '';
-  updateControls();
-  function invalid() {
-    if (selection !== mine) return;
-    errorBox.textContent = window.PdaSubscription.message('INVALID_IMAGE');
-    errorBox.style.display = 'block';
-  }
-  if (!file.type.startsWith('image/') || file.size > 20 * 1024 * 1024) {
-    errorBox.textContent = window.PdaSubscription.message('INVALID_IMAGE');
-    errorBox.style.display = 'block';
-    return;
-  }
-  const reader = new FileReader();
-  reader.onerror = invalid;
-  reader.onload = e => {
-    if (selection !== mine) return;
-    const img = new Image();
-    img.onload = () => {
-      if (selection !== mine) return;
-      try {
-     const MAX_DIM = 1568;
-      let { width, height } = img;
-      if (width > MAX_DIM || height > MAX_DIM) {
-        if (width > height) {
-          height = Math.round(height * (MAX_DIM / width));
-          width = MAX_DIM;
-        } else {
-          width = Math.round(width * (MAX_DIM / height));
-          height = MAX_DIM;
-        }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, width, height);
-     const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-      mediaTypeStored = 'image/jpeg';
-      base64Data = dataUrl.split(',')[1];
-      analysisRequestId = newRequestId();
-      document.getElementById('photo-consent').checked = false;
-      previewImg.src = dataUrl;
-      previewWrap.style.display = 'block';
-      updateControls();
-      resultGrid.style.display = 'none';
-      exportBtn.style.display = 'none';
-      errorBox.style.display = 'none';
-      } catch {
-        base64Data = null;
-        updateControls();
-        invalid();
-      }
-    };
-    img.onerror = invalid;
-    img.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+const photoStatus=document.getElementById('photo-status');
+const photoTexts={
+  PL:{reading:'Przygotowuję zdjęcie na telefonie…',heic:'Przetwarzam zdjęcie HEIC na urządzeniu…',size:'Zdjęcie przekracza 64 MB. Wybierz mniejszą kopię.',read:'Nie udało się odczytać zdjęcia. Zapisz je na urządzeniu i wybierz ponownie.',type:'Wybierz zdjęcie JPG, PNG, WEBP lub HEIC/HEIF.',heif:'Nie udało się otworzyć tego zdjęcia HEIC. Spróbuj ponownie z dostępem do sieci lub wybierz kopię JPG.',resolution:'Zbyt duża rozdzielczość. Wybierz mniejszą kopię zdjęcia.'},
+  NL:{reading:'Foto wordt lokaal voorbereid…',heic:'HEIC-foto wordt op je toestel verwerkt…',size:'Foto groter dan 64 MB. Kies een kleinere kopie.',read:'Kan de foto niet lezen. Bewaar ze op je toestel en kies ze opnieuw.',type:'Kies een JPG-, PNG-, WEBP- of HEIC/HEIF-foto.',heif:'Kan deze HEIC-foto niet openen. Probeer opnieuw met internet of kies een JPG-kopie.',resolution:'Resolutie te hoog. Kies een kleinere kopie.'},
+  EN:{reading:'Preparing photo on your device…',heic:'Processing HEIC on your device…',size:'Photo exceeds 64 MB. Choose a smaller copy.',read:'Cannot read this photo. Save it on your device and select it again.',type:'Choose a JPG, PNG, WEBP or HEIC/HEIF photo.',heif:'Cannot open this HEIC photo. Retry with internet access or choose a JPG copy.',resolution:'Resolution too high. Choose a smaller copy.'}
+};
+let cancelHeif;
+function decodeHeif(file){
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker('/heif-worker.js');
+    const timer=setTimeout(()=>finish({error:'heif'}),45000);
+    function finish({bitmap,error}){
+      clearTimeout(timer);
+      worker.terminate();
+      cancelHeif=null;
+      if(bitmap)resolve(bitmap);
+      else reject(new Error(error || 'heif'));
+    }
+    cancelHeif=()=>finish({error:'cancel'});
+    worker.onmessage=event=>finish(event.data);
+    worker.onerror=worker.onmessageerror=()=>finish({error:'heif'});
+    worker.postMessage(file);
+  });
 }
-
+async function localPhoto(file,mine){
+  if(file.size>64*1024*1024)throw new Error('size');
+  if(!file.size)throw new Error('read');
+  const bytes=new Uint8Array(await file.slice(0,64).arrayBuffer());
+  const mark=String.fromCharCode(...bytes);
+  const iso=mark.slice(4,8)==='ftyp';
+  const heif=iso && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1|heif)/.test(mark.slice(8));
+  let type;
+  if(bytes[0]===255 && bytes[1]===216 && bytes[2]===255)type='image/jpeg';
+  else if(bytes[0]===137 && mark.slice(1,4)==='PNG')type='image/png';
+  else if(mark.startsWith('RIFF') && mark.slice(8,12)==='WEBP')type='image/webp';
+  else if(mark.startsWith('GIF8'))type='image/gif';
+  else if(mark.startsWith('BM'))type='image/bmp';
+  else if(heif)type='image/heic';
+  else if(iso && /^(avif|avis)/.test(mark.slice(8)))type='image/avif';
+  else throw new Error('type');
+  if(selection!==mine)throw new Error('cancel');
+  const blob=file.type===type?file:file.slice(0,file.size,type);
+  // Let Android decode supported formats first, regardless of the gallery's MIME label.
+  const url=URL.createObjectURL(blob);
+  try{
+    const img=new Image();
+    img.src=url;
+    await img.decode();
+    return img;
+  }catch{
+    if(selection!==mine)throw new Error('cancel');
+    if(heif){
+      photoStatus.textContent=photoTexts[activeLang].heic;
+      return decodeHeif(blob);
+    }
+    return createImageBitmap(blob);
+  }finally{URL.revokeObjectURL(url);}
+}
+async function handleFile(file) {
+  if(processing)return;
+  document.getElementById('example').open=false;
+  const mine=++selection;
+  cancelHeif?.();
+  base64Data=analysisRequestId=lastResult=null;
+  previewImg.removeAttribute('src');
+  previewWrap.style.display=resultGrid.style.display=exportBtn.style.display=errorBox.style.display='none';
+  consentBox.checked=false;
+  updateControls();
+  photoStatus.textContent=photoTexts[activeLang].reading;
+  let source;
+  try {
+    source=await localPhoto(file,mine);
+    if(selection!==mine)return;
+    const w=source.naturalWidth || source.width,h=source.naturalHeight || source.height;
+    if(!w || !h)throw new Error('read');
+    const scale=Math.min(1,1568/Math.max(w,h));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(w*scale));
+    canvas.height=Math.max(1,Math.round(h*scale));
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(source,0,0,canvas.width,canvas.height);
+    const dataUrl=canvas.toDataURL('image/jpeg',0.8);
+    if(!dataUrl.startsWith('data:image/jpeg;base64,/9j/'))throw new Error('read');
+    analysisRequestId=newRequestId();
+    mediaTypeStored='image/jpeg';
+    base64Data=dataUrl.split(',')[1];
+    previewImg.src=dataUrl;
+    previewWrap.style.display='block';
+  }catch(error){
+    if(selection!==mine)return;
+    base64Data=null;
+    const t=photoTexts[activeLang];
+    errorBox.textContent=t[error.message] || t.read;
+    errorBox.style.display='block';
+  }finally{
+    source?.close?.();
+    if(selection===mine){
+      fileInput.value=cameraInput.value='';
+      photoStatus.textContent='';
+      updateControls();
+    }
+  }
+}
 analyzeBtn.addEventListener('click', async () => {
   if (!base64Data || processing || lastResult || !consentBox.checked) return;
   errorBox.style.display = 'none';

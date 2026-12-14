@@ -41,6 +41,10 @@ app.get('/api/subscription/status', async (req,res,next) => {
   } catch(error) { next(error); }
 });
 app.get('/health', (req,res) => res.json({ok:true}));
+const heifDir=path.dirname(require.resolve('libheif-js'));
+app.get('/vendor/libheif-1.23.7.js',(req,res)=>res.sendFile(path.join(heifDir,'libheif-wasm/libheif-bundle.js')));
+app.get('/vendor/libheif-license.txt',(req,res)=>res.type('text/plain').sendFile(path.join(heifDir,'libheif-wasm/LICENSE')));
+app.get('/vendor/libheif-js-license.txt',(req,res)=>res.type('text/plain').sendFile(path.join(heifDir,'LICENSE')));
 app.use(express.static(path.join(__dirname,'public')));
 
 const FIELDS=['Systeem','Onder','Materiaal','Detail','Normen','Conformiteit','Risico','Beschrijving'];
