@@ -87,7 +87,7 @@
   document.querySelector('header').after(ownerBox);
   const el=sel=>ownerBox.querySelector(sel);
   const ownerForm=el('form'),fields=ownerForm.elements,ownerFeedback=el('[role=status]');
-  const ownerSubmit=el('form button'),ownerLogout=el('div button');
+  const ownerSubmit=el('button[type=submit]'),ownerLogout=el('div button');
   const errorBox=document.getElementById('error-box');
   const goAccess=document.createElement('button');
   goAccess.type='button';
@@ -111,10 +111,161 @@
     #owner [role=status]:not(:empty){margin-top:8px;color:#ff9999}
     #go-access{width:100%;margin-top:12px}
     #error-box[style*="display: none"] + #go-access{display:none}`;
+  // Optional touch input for WebViews where Android's IME does not appear.
+  const keyLabels={
+    PL:{open:'Klawiatura ekranowa',close:'Ukryj klawiaturę',next:'Dalej',done:'Gotowe',space:'Spacja',erase:'Usuń znak',shift:'Wielka litera',paste:'Przytrzymaj pole kodu i wybierz „Wklej”.'},
+    NL:{open:'Schermtoetsenbord',close:'Toetsenbord sluiten',next:'Volgende',done:'Klaar',space:'Spatie',erase:'Wissen',shift:'Hoofdletter',paste:'Houd het codeveld ingedrukt en kies ‘Plakken’.'},
+    EN:{open:'On-screen keyboard',close:'Hide keyboard',next:'Next',done:'Done',space:'Space',erase:'Backspace',shift:'Shift',paste:'Press and hold the code field, then tap Paste.'}
+  };
+  const keyToggle=document.createElement('button');
+  keyToggle.id='owner-keys-toggle';
+  keyToggle.type='button';
+  keyToggle.setAttribute('aria-controls','owner-keys');
+  keyToggle.setAttribute('aria-expanded','false');
+  const pad=document.createElement('section');
+  pad.id='owner-keys';
+  pad.hidden=true;
+  const pasteHelp=document.createElement('small');
+  fields.code.after(pasteHelp);
+  ownerForm.prepend(keyToggle);
+  fields.password.parentElement.after(pad);
+  style.textContent+=`
+    #owner #owner-keys-toggle{margin:0 0 10px;width:100%;background:var(--surface2);color:var(--accent);border-color:#756735}
+    #owner input:focus,#owner input.key-target{outline:2px solid var(--accent);outline-offset:1px;scroll-margin:16px}
+    #owner small{display:block;color:#ddd;margin:5px 0;font:13px/1.35 system-ui,sans-serif}
+    #owner-keys{margin:10px -12px 14px;padding:6px 3px;border-radius:8px;background:#111;touch-action:manipulation;user-select:none}
+    #owner-keys section{display:flex;gap:3px;margin:4px 0}
+    #owner #owner-keys button{width:0;min-width:0;flex:1;margin:0;padding:0;background:#343434;border:0;color:#fff;font:18px/1 system-ui,sans-serif;min-height:44px;border-radius:5px}
+    #owner #owner-keys button:active,#owner #owner-keys button[aria-pressed=true]{background:var(--accent);color:#111}
+    #owner #owner-keys button.wide{flex:1.55;color:var(--accent);font-size:15px}
+    #owner #owner-keys button.wide:active{color:#111}
+    #owner #owner-keys button.space{flex:2}
+    #owner #owner-keys button.next{background:var(--accent);color:#111;font-size:14px;flex:2}
+    @media(max-width:360px){#owner-keys{margin-inline:-24px}#owner-keys section{gap:2px}}`;
+  const inputs=[fields.email,fields.code,fields.password];
+  let target=fields.email,upper=false,symbols=false;
+  function paintKeys(){
+    const t=keyLabels[lang];
+    keyToggle.textContent=pad.hidden?t.open:t.close;
+    pasteHelp.textContent=t.paste;
+    if(pad.hidden) return;
+    pad.setAttribute('aria-label',t.open);
+    const rows=symbols?['1234567890','!@#$%^&*()','-_=+[]{};:',"~|/?,.<>",'\\\'"\x60']:['1234567890','qwertyuiop','asdfghjkl','zxcvbnm'];
+    pad.replaceChildren();
+    function row(){
+      const r=document.createElement('section');
+      pad.append(r);
+      return r;
+    }
+    function key(r,label,action='',className='',description=''){
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=label;
+      b.className=className;
+      if(action)b.dataset.action=action;
+      if(description)b.setAttribute('aria-label',description);
+      r.append(b);
+      return b;
+    }
+    for(const letters of rows){
+      const r=row();
+      if(letters==='zxcvbnm') key(r,'⇧','shift','',t.shift).setAttribute('aria-pressed',String(upper));
+      for(const char of letters) key(r,upper?char.toUpperCase():char);
+      if(letters===rows[rows.length-1]) key(r,'⌫','erase','',t.erase);
+    }
+    const r=row();
+    key(r,symbols?'ABC':'#+=','symbols','wide');
+    key(r,'@');
+    key(r,'.');
+    key(r,t.space,'space','wide space');
+    key(r,target===fields.password?t.done:t.next,'next','next');
+  }
+  function selectField(input){
+    target=input;
+    for(const field of inputs) field.classList.toggle('key-target',!pad.hidden && field===input);
+    if(!pad.hidden) {
+      upper=symbols=false;
+      paintKeys();
+    }
+  }
+  function toggleKeys(open){
+    if(open===(!pad.hidden)) return;
+    pad.hidden=!open;
+    keyToggle.setAttribute('aria-expanded',String(open));
+    // Text mode supports selection and replacement at the current email caret.
+    fields.email.type=open?'text':'email';
+    for(const field of inputs){
+      field.inputMode=open?'none':field===fields.email?'email':'text';
+      field.classList.remove('key-target');
+    }
+    if(open) {
+      if(target.parentElement.hidden)target=fields.password;
+      selectField(target);
+      target.focus({preventScroll:true});
+      const start=fields.email.parentElement.getBoundingClientRect().top;
+      const end=pad.getBoundingClientRect().bottom;
+      if(end-start<window.innerHeight-18) fields.email.parentElement.scrollIntoView({block:'start'});
+      else pad.scrollIntoView({block:'end'});
+    } else {
+      paintKeys();
+    }
+  }
+  keyToggle.onclick=()=>toggleKeys(pad.hidden);
+  for(const field of inputs){
+    field.inputMode=field===fields.email?'email':'text';
+    field.enterKeyHint=field===fields.password?'done':'next';
+    field.spellcheck=false;
+    field.addEventListener('focus',()=>selectField(field));
+    field.addEventListener('click',()=>{
+      if(document.activeElement!==field)field.focus();
+      if(pad.hidden){
+        try{navigator.virtualKeyboard?.show?.();}catch{}
+      }
+    });
+    field.addEventListener('keydown',e=>{
+      if(e.key==='Enter' && !e.isComposing && field!==fields.password){
+        e.preventDefault();
+        (field===fields.email && fields.code.required?fields.code:fields.password).focus();
+      }
+    });
+  }
+  pad.addEventListener('mousedown',event=>event.preventDefault());
+  pad.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button || pad.hidden || target.parentElement.hidden) return;
+    const action=button.dataset.action;
+    if(action==='next'){
+      if(target===fields.password){
+        toggleKeys(false);
+        target.blur();
+        ownerSubmit.scrollIntoView({block:'nearest'});
+      }else{
+        const next=target===fields.email && fields.code.required?fields.code:fields.password;
+        next.focus({preventScroll:true});
+        next.scrollIntoView({block:'nearest'});
+      }
+      return;
+    }
+    if(action==='shift'){upper=!upper;paintKeys();return;}
+    if(action==='symbols'){symbols=!symbols;upper=false;paintKeys();return;}
+    const field=target;
+    const end=field.selectionEnd??field.value.length;
+    let start=field.selectionStart??end;
+    const text=action==='erase'?'':action==='space'?' ':button.textContent;
+    if(action==='erase' && start===end && start>0) start-=Array.from(field.value.slice(0,start)).pop().length;
+    if(field.value.length-(end-start)+text.length>field.maxLength)return;
+    field.focus({preventScroll:true});
+    field.setRangeText(text,start,end,'end');
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    if(upper && !action){upper=false;paintKeys();}
+  });
+  el('details').addEventListener('toggle',()=>{if(!el('details').open)toggleKeys(false);});
   function isOwner(){return Boolean(config?.owner?.signedIn && !reviewSecret);}
   function renderOwner(){
     const t=ownerLabels[lang],setup=Boolean(config?.owner?.setup);
     ownerBox.hidden=!config?.owner || Boolean(reviewSecret);
+    if(ownerBox.hidden || isOwner())toggleKeys(false);
+    paintKeys();
     el('details').hidden=isOwner();
     el('div').hidden=!isOwner();
     el('summary').textContent=t.login;
@@ -125,6 +276,7 @@
     fields.code.previousElementSibling.textContent=t.code;
     fields.code.parentElement.hidden=!setup;
     fields.code.required=setup;
+    if(!setup && target===fields.code)selectField(fields.password);
     fields.password.previousElementSibling.textContent=setup?t.newPass:t.password;
     fields.password.autocomplete=setup?'new-password':'current-password';
     el('form p').textContent=t.hint;
@@ -144,7 +296,9 @@
         ownerFeedback.textContent=response.status===429?t.slow:response.status===401?t.denied:t.failed;
         return;
       }
+      toggleKeys(false);
       ownerForm.reset();
+      target=fields.email;
       if(!login){location.reload();return;}
       await refresh();
       if(!isOwner()){ownerFeedback.textContent=t.failed;return;}
